@@ -474,25 +474,43 @@ export function build(ctx) {
   }
 
   // ---- input
-  const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyR', 'KeyC', 'KeyH', 'KeyM', 'KeyT', 'KeyV', 'Escape']);
+  const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyR', 'KeyC', 'KeyH', 'KeyM', 'KeyT', 'KeyV', 'KeyN', 'Escape']);
   function press(code) {
-    if (!started) return;
+    if (!started && !hud.atlas.isOpen) return;
+    if (hud.atlas.isOpen) { if (code === 'Escape' || code === 'KeyM') setMap(false); return; }
     if (code === 'Escape') return setPaused(!paused);
     if (paused || held.has(code)) return; held.add(code);
     if (code === 'KeyE') { if (player.inCar) leaveCar(); else { const b = findVehicle(); if (b) enterVehicle(b); } }
-    if (code === 'KeyR') toLane(); if (code === 'KeyC' && player.inCar) cameraMode = 1 - cameraMode; if (code === 'KeyM') hud.toggleMap(); if (code === 'KeyT') ctx.effects?.nextTime(); if (code === 'KeyV') ctx.effects?.toggleRain();
+    if (code === 'KeyR') toLane(); if (code === 'KeyC' && player.inCar) cameraMode = 1 - cameraMode; if (code === 'KeyM') return setMap(true); if (code === 'KeyT') ctx.effects?.nextTime(); if (code === 'KeyV') ctx.effects?.toggleRain(); if (code === 'KeyN') ctx.effects?.toggleLights();
   }
   const release = code => held.delete(code);
+  // The full map holds the game. Closing it goes back to where it was opened from: the start panel, the pause panel or the road.
+  let before = false;
+  function setMap(on) { if (on === hud.atlas.isOpen) return; held.clear(); if (on) { before = paused; paused = true; sound.quiet(true); } else { paused = before; sound.quiet(before); } hud.showMap(on, player); }
+  // Every place a car can be put, about each 4 m: the roads by d, and KRR Road with MG Road by s.
+  let stops = null;
+  function nearestStop(x, z) {
+    if (!stops) { stops = []; for (let s = FIRST + 4; s <= spine.length + END_MARGIN - 8; s += 4) { const f = frame(s); stops.push([f.x, f.z, 'route', s]); } for (const b of ctx.roads) for (let d = b.first; d <= b.limit - 6; d += 4) stops.push([...b.at(d, 0), b, d]); }
+    let far = 1e18, hit = null; for (const p of stops) { const l = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (l < far) { far = l; hit = p; } }
+    const [px, pz, road, d] = hit, name = road === 'route' ? placeAt(d) : road.name === 'branch' ? 'B S Road' : road.place(px, pz)?.[0] || road.title || 'Road'; return { x: px, z: pz, road, d, name, far: Math.sqrt(far) };
+  }
+  // Puts the car on a road, facing away from a dead end close ahead.
+  function travel(road, d) {
+    const free = p => !(ctx.traffic || []).some(t => !t.taken && Math.hypot(t.x - p.x, t.z - p.z) < (t.length + car.length) / 2 + 2);
+    if (road === 'route') { const u = d > spine.length - 40 ? LANE : -LANE; toLane([0, 8, -8, 16, -16, 24, -24].map(o => clamp(d + o, FIRST, spine.length + END_MARGIN - 4)).find(s => free(spot(s, u))) ?? d, u); } else toRoad(road, d, d > road.limit - 60 ? road.lane : -road.lane);
+    car.y = groundAt(car.x, car.z); before = false; setMap(false); if (!started) begin(); else if (paused) setPaused(false); hud.setPaused(false); publish(); view.intro = 0; aimCamera(.016);
+  }
   function setPaused(on) { if (!started || paused === on) return; paused = on; held.clear(); hud.setPaused(on); sound.quiet(on); }
   function begin() { if (started) return; started = true; hud.setStarted(true); }
-  const hud = createHud(ctx, { start: begin, pause: setPaused, press, release, sound: on => { const next = on ?? !sound.on; sound.set(next); hud.setSound(next); } });
+  const hud = createHud(ctx, { start: begin, pause: setPaused, press, release, map: setMap, nearest: nearestStop, travel, sound: on => { const next = on ?? !sound.on; sound.set(next); hud.setSound(next); } });
   addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || !GAME_KEYS.has(e.code) || !started) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || !GAME_KEYS.has(e.code)) return;
+    if (hud.atlas.isOpen) { if (e.code === 'Escape' || e.code === 'KeyM') { e.preventDefault(); if (!e.repeat) setMap(false); } return; } if (!started) return;
     if (paused && e.code !== 'Escape') return; // leave Tab, Space and Enter to the panel
     e.preventDefault(); if (!e.repeat) press(e.code);
   });
   addEventListener('keyup', e => release(e.code)); addEventListener('blur', () => held.clear());
-  document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !hud.atlas.isOpen) setPaused(true); });
   const canvas = ctx.renderer.domElement; let drag = null; canvas.style.touchAction = 'none';
   canvas.addEventListener('pointerdown', e => { if (!started || paused) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { canvas.setPointerCapture(e.pointerId); } catch {} });
   canvas.addEventListener('pointermove', e => {

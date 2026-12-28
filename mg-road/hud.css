@@ -27,10 +27,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#c3d2de}#game{display:
 
 .mg-tools{position:absolute;right:24px;top:24px;display:flex;gap:8px}
 .mg-tools button{width:40px;height:40px;padding:0;display:grid;place-items:center;border-radius:10px;background:var(--panel);color:var(--second);transition:background-color 120ms var(--ease),color 120ms var(--ease)}
+.mg-tools button.lit{color:var(--kerb)}
 .mg-tools button:hover{background:var(--step);color:var(--text)}
 #hud svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;display:block}
 
 .mg-map{position:absolute;left:24px;bottom:24px}
+.mg-map button{display:block;padding:0;border-radius:12px;background:none}
 .mg-map canvas{display:block;border-radius:12px;background:var(--panel)}
 .mg-map a{display:inline-block;margin-top:4px;font-size:12px;line-height:16px;color:#fff;text-decoration:none;text-shadow:0 1px 2px rgba(0,0,0,.65)}
 
@@ -52,7 +54,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#c3d2de}#game{display:
 .mg-panel h2{margin:20px 0 0;font-weight:500;font-size:14px;line-height:20px}
 .mg-ways{margin:4px 0 0;padding:0;list-style:none;color:var(--second)}
 .mg-ways li{margin-top:4px}
-.mg-actions{display:flex;align-items:center;gap:20px;margin-top:24px}
+.mg-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:24px}
+#hud .mg-actions .other{height:44px;padding:0 16px;border-radius:10px;background:var(--step);color:var(--text);font-size:16px;font-weight:500;white-space:nowrap;transition:background-color 120ms var(--ease)}
+#hud .mg-actions .other:hover{background:#3a3c3b}
+.mg-actions a{flex-basis:100%}
 #hud .mg-actions .main{min-width:112px;height:44px;padding:0 20px;border-radius:10px;background:var(--text);color:var(--ink);font-size:16px;font-weight:500;transition:background-color 120ms var(--ease),transform 120ms var(--ease)}
 .mg-actions .main:hover{background:#fff}
 .mg-actions .main:active{transform:scale(.98)}
@@ -71,6 +76,26 @@ html,body{margin:0;height:100%;overflow:hidden;background:#c3d2de}#game{display:
 .mg-choice label:hover span{color:var(--text)}
 .mg-choice input:checked+span{background:var(--text);color:var(--ink)}
 .mg-choice input:focus-visible+span{outline:2px solid var(--kerb);outline-offset:2px}
+
+/* The full map: a list of places beside the road plan. */
+.mg-atlas{position:absolute;inset:0;pointer-events:auto;background:#232524}
+#hud.mapped>:not(.mg-atlas){visibility:hidden}
+.mg-atlas>canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.mg-list{position:absolute;left:24px;top:24px;bottom:24px;width:264px;box-sizing:border-box;padding:20px 12px;overflow:auto;overscroll-behavior:contain;color-scheme:dark;scrollbar-width:thin;scrollbar-color:#565854 transparent;border-radius:16px;background:var(--panel-solid);box-shadow:0 12px 32px rgba(0,0,0,.24)}
+.mg-list h1{margin:0;padding:0 12px;font-weight:500;font-size:24px;line-height:28px}
+.mg-list p{margin:4px 0 0;padding:0 12px;color:var(--second)}
+.mg-list h2{margin:20px 0 4px;padding:0 12px;font-weight:400;font-size:13px;line-height:16px;color:var(--muted)}
+.mg-list ul{margin:0;padding:0;list-style:none}
+#hud .mg-list button{display:block;width:100%;height:32px;padding:0 12px;border-radius:8px;background:none;color:var(--text);text-align:left;transition:background-color 120ms var(--ease)}
+#hud .mg-list button:hover{background:var(--step)}
+#hud .mg-list :focus-visible{outline-offset:-2px}
+.mg-zoom{position:absolute;right:24px;top:24px;display:grid;gap:8px}
+#hud .mg-zoom button{width:40px;height:40px;padding:0;display:grid;place-items:center;border-radius:10px;background:var(--panel-solid);color:var(--second);transition:background-color 120ms var(--ease),color 120ms var(--ease)}
+#hud .mg-zoom button:hover{background:var(--step);color:var(--text)}
+.mg-spot{position:absolute;left:0;top:0;padding:4px 8px;border-radius:6px;background:var(--text);color:var(--ink);font-size:13px;white-space:nowrap;pointer-events:none}
+.mg-going{position:absolute;left:calc(50% + 144px);top:50%;transform:translate(-50%,-50%);padding:16px 24px;border-radius:12px;background:var(--text);color:var(--ink);font-size:20px;line-height:24px;white-space:nowrap}
+.mg-atlas-credit{position:absolute;right:24px;bottom:12px;font-size:12px;line-height:16px}
+@media (max-width:720px){.mg-going{left:50%;top:26%}.mg-list{left:12px;right:12px;top:52%;bottom:12px;width:auto}.mg-zoom{right:12px;top:12px}.mg-atlas-credit{right:auto;left:12px;bottom:auto;top:12px}}
 
 /* Touch */
 .mg-touch{display:none}

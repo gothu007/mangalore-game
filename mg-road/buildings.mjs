@@ -640,6 +640,9 @@ function rawFront(w, a0, a1, y1, r, st) {
   for (let i = 0; i <= n; i++) { const x = Math.min(a1 - .15, Math.max(a0 + .15, a0 + i * b)); w.box(SURFACE.concrete, st.trim, x - .16, x + .16, GROUND, y1, 0, .1, 'flr'); for (const k of [-.1, .07]) w.box(SURFACE.metal, tint('#6e4128'), x + k, x + k + .03, y1, y1 + .7 + r() * .4, -.1, -.07, 'fblr'); }
 }
 
+// Street fronts of the flat-roofed buildings, for the festival lights: { a, b, top, ground }.
+export const FACADES = [];
+
 // Any flat-roofed building on a polygon. fronts: indexes of edges that get full detail.
 function blockBuilding(pts, fronts, sides, type, floors, r, { clutter = true, noShops = false } = {}) {
   const st = makeStyle(r, type, floors), base = st.ground + (floors - 1) * st.floorH, top = base + (type === 'raw' ? 0 : range(r, .75, 1.1)), mainEdge = fronts[0];
@@ -647,6 +650,7 @@ function blockBuilding(pts, fronts, sides, type, floors, r, { clutter = true, no
     const w = new Wall(p, pts[(i + 1) % pts.length]); if (w.len < .05) return;
     if (!fronts.includes(i)) { sideWall(w, top, r, st, sides.includes(i)); if (type !== 'raw') parapet(w, base, r, st, top - base); return; }
     if (type === 'raw') return rawFront(w, 0, w.len, base, r, st);
+    if (type !== 'glass') FACADES.push({ a: p, b: pts[(i + 1) % pts.length], top, ground: st.ground });
     // Long fronts are split into separately painted units, as on real subdivided blocks.
     const units = Math.max(1, Math.round(w.len / 19)), len = w.len / units;
     for (let k = 0; k < units; k++) {
