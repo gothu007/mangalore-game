@@ -1,0 +1,102 @@
+html,body{margin:0;height:100%;overflow:hidden;background:#c3d2de}#game{display:block;width:100vw;height:100vh}
+
+/* Greys from worn concrete, white from road paint, one accent from the painted kerb. */
+#hud{
+  --ink:#1c1e1e; --panel:rgba(28,30,30,.86); --panel-solid:#1f2121; --step:#2b2d2d; --line:rgba(240,238,230,.1);
+  --text:#f0eee6; --second:#c2c1ba; --muted:#a09f98; --kerb:#e3b126; 
+  --ease:cubic-bezier(.2,.7,.3,1);
+  position:fixed;inset:0;pointer-events:none;color:var(--text);
+  font:400 14px/20px Bahnschrift,"DIN Alternate","Nirmala UI","Noto Sans Kannada",system-ui,sans-serif;
+  -webkit-user-select:none;user-select:none;
+}
+#hud[hidden],#hud [hidden]{display:none}
+#hud button,#hud a,#hud label{pointer-events:auto}
+#hud button{font:inherit;border:0;margin:0;cursor:pointer}
+#hud a{color:var(--second);text-decoration:underline;text-decoration-color:rgba(240,238,230,.28);text-underline-offset:3px;transition:color 120ms var(--ease)}
+#hud a:hover{color:var(--text)}
+#hud :focus-visible{outline:2px solid var(--kerb);outline-offset:2px}
+
+/* Place name with the kerb: the painted part shows how far along the road you are. */
+.mg-place{position:absolute;left:24px;top:24px;width:208px;padding:12px 16px 20px;overflow:hidden;background:var(--panel);border-radius:12px;box-sizing:border-box}
+.mg-place strong{display:block;font-weight:500;font-size:20px;line-height:24px}
+.mg-place span{display:block;color:var(--second);font-size:14px;line-height:20px}
+.mg-kerb{position:absolute;left:0;right:0;bottom:0;height:8px;background:#565854;box-shadow:inset 0 1px rgba(240,238,230,.3)}
+.mg-kerb::before,.mg-kerb i{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--kerb) 0 13px,#0d0e0e 13px 26px)}
+.mg-kerb::before{opacity:.3}
+.mg-kerb i{clip-path:inset(0 100% 0 0)}
+
+.mg-tools{position:absolute;right:24px;top:24px;display:flex;gap:8px}
+.mg-tools button{width:40px;height:40px;padding:0;display:grid;place-items:center;border-radius:10px;background:var(--panel);color:var(--second);transition:background-color 120ms var(--ease),color 120ms var(--ease)}
+.mg-tools button:hover{background:var(--step);color:var(--text)}
+#hud svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;display:block}
+
+.mg-map{position:absolute;left:24px;bottom:24px}
+.mg-map canvas{display:block;border-radius:12px;background:var(--panel)}
+.mg-map a{display:inline-block;margin-top:4px;font-size:12px;line-height:16px;color:#fff;text-decoration:none;text-shadow:0 1px 2px rgba(0,0,0,.65)}
+
+.mg-speed{position:absolute;right:24px;bottom:24px;min-width:112px;padding:8px 16px;box-sizing:border-box;background:var(--panel);border-radius:12px;text-align:right;font-variant-numeric:tabular-nums}
+.mg-speed b{font-weight:500;font-size:36px;line-height:40px}
+.mg-speed small{margin-left:4px;font-size:14px;color:var(--second)}
+
+.mg-hints{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:8px 16px;max-width:min(520px,calc(100vw - 480px));padding:12px 16px;background:var(--panel);border-radius:12px;color:var(--second);opacity:0;transition:opacity 600ms var(--ease)}
+.mg-hints.on{opacity:1}
+.mg-hints span{white-space:nowrap}
+#hud kbd{display:inline-block;min-width:12px;margin-right:4px;padding:0 4px;border-radius:4px;background:#3a3c3b;color:var(--text);font:inherit;font-size:12px;line-height:20px;text-align:center}
+.mg-prompt{position:absolute;left:50%;bottom:136px;transform:translateX(-50%);padding:8px 12px;border-radius:10px;background:var(--panel);white-space:nowrap}
+
+/* Start and pause share one panel. */
+.mg-panel{position:absolute;left:24px;top:50%;transform:translateY(-50%);width:368px;max-width:calc(100vw - 48px);max-height:calc(100vh - 48px);overflow:auto;overscroll-behavior:contain;color-scheme:dark;scrollbar-width:thin;scrollbar-color:#565854 transparent;box-sizing:border-box;padding:24px;background:var(--panel-solid);border-radius:16px;box-shadow:0 12px 32px rgba(0,0,0,.24);pointer-events:auto}
+.mg-panel h1{margin:0;font-weight:500;font-size:32px;line-height:36px}
+.mg-panel h1+div{margin-top:4px;font-size:18px;line-height:24px;color:var(--second)}
+.mg-panel p{margin:16px 0 0;color:var(--second);font-size:15px;line-height:22px}
+.mg-panel h2{margin:20px 0 0;font-weight:500;font-size:14px;line-height:20px}
+.mg-ways{margin:4px 0 0;padding:0;list-style:none;color:var(--second)}
+.mg-ways li{margin-top:4px}
+.mg-actions{display:flex;align-items:center;gap:20px;margin-top:24px}
+#hud .mg-actions .main{min-width:112px;height:44px;padding:0 20px;border-radius:10px;background:var(--text);color:var(--ink);font-size:16px;font-weight:500;transition:background-color 120ms var(--ease),transform 120ms var(--ease)}
+.mg-actions .main:hover{background:#fff}
+.mg-actions .main:active{transform:scale(.98)}
+.mg-toggle{display:inline-flex;align-items:center;gap:8px;margin-top:20px;cursor:pointer;color:var(--second)}
+.mg-toggle input{width:16px;height:16px;margin:0;accent-color:var(--text)}
+.mg-keys{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:20px 0 0;color:var(--second)}
+.mg-keys dt,.mg-keys dd{margin:0}
+.mg-panel .mg-credits{margin-top:20px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;line-height:18px;color:var(--muted)}
+
+.mg-choice{display:flex;align-items:center;gap:4px;margin:20px 0 0;padding:4px;border:0;border-radius:10px;background:var(--step)}
+.mg-choice legend{float:left;width:96px;padding:0 0 0 8px;box-sizing:border-box;color:var(--second)}
+.mg-choice+.mg-choice{margin-top:8px}
+.mg-choice label{flex:1;position:relative;cursor:pointer}
+.mg-choice input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.mg-choice span{display:block;height:32px;line-height:32px;border-radius:6px;text-align:center;color:var(--second);transition:background-color 120ms var(--ease),color 120ms var(--ease)}
+.mg-choice label:hover span{color:var(--text)}
+.mg-choice input:checked+span{background:var(--text);color:var(--ink)}
+.mg-choice input:focus-visible+span{outline:2px solid var(--kerb);outline-offset:2px}
+
+/* Touch */
+.mg-touch{display:none}
+#hud.touch .mg-touch{display:block}
+#hud.touch .mg-hints{display:none}
+#hud.touch .mg-speed{bottom:auto;right:128px;top:24px;padding:0 12px;min-width:88px}
+#hud.touch .mg-speed b{font-size:24px}
+#hud.touch .mg-map{left:24px;top:136px;bottom:auto}
+#hud.touch .mg-prompt{bottom:168px}
+.mg-touch button{position:absolute;width:64px;height:64px;padding:0;display:grid;place-items:center;border-radius:16px;background:var(--panel);color:var(--text);touch-action:none}
+.mg-touch button.held{background:#4a4c4b}
+#hud .mg-touch svg{width:24px;height:24px}
+
+@media (max-width:900px){.mg-hints{display:none}}
+@media (max-width:560px),(max-height:480px){
+  .mg-place{left:12px;top:12px;width:176px;padding:8px 12px 16px}.mg-place strong{font-size:16px}
+  .mg-tools{right:12px;top:12px}.mg-speed{right:12px;bottom:12px}.mg-map{left:12px;bottom:12px}
+  #hud.touch .mg-map{left:12px;top:112px}#hud.touch .mg-speed{right:12px;top:60px}
+  .mg-panel{left:12px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:20px}
+}
+@media (prefers-reduced-motion:reduce){#hud *{transition:none!important}}
+
+/* Shown while the street is built. The kerb stripe fills as each part is ready. */
+#loading{position:fixed;left:24px;bottom:24px;width:320px;max-width:calc(100vw - 48px);box-sizing:border-box;padding:20px;border-radius:12px;background:#1f2121;color:#f0eee6;font:400 14px/20px Bahnschrift,"DIN Alternate",system-ui,sans-serif}
+#loading[hidden]{display:none}
+#loading strong{display:block;font-size:20px;line-height:28px;font-weight:500}
+#loading span{color:#c2c1ba}
+#loading i{display:block;height:8px;margin-top:16px;border-radius:4px;overflow:hidden;background:#2b2d2d}
+#loading b{display:block;height:100%;transform:scaleX(0);transform-origin:left;background:#e3b126;transition:transform 200ms cubic-bezier(.2,.7,.3,1)}
