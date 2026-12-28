@@ -29,7 +29,7 @@ const choices = id => `<fieldset class="mg-choice"><legend>Time of day</legend>$
 // Where each road leads, one short sentence for each turning.
 const ways = ctx => [
   `Go straight on for Ladyhill${ctx.more.some(r => r.name === 'north') ? ' and Kottara' : ''}.`,
-  ctx.branch && 'Turn left at Ballalbagh for A1 Logics.',
+  ctx.branch && 'Turn left at Ballalbagh for Hotel Janatha Deluxe.',
   ctx.bejai && `Turn right at Lalbagh for the KSRTC bus stand and Bharath Mall${ctx.yey ? ', then KPT and Yeyyadi' : ''}.`,
   ctx.town.length && 'At Ladyhill take Mannagudda Road for Urwa, Alake and Car Street, and on to K S Rao Road. Nehru Avenue, Lokayya Shetty Road, B S Road, Bhagavathi Nagar and Kudmul Road cross over to it.',
   ctx.more.some(r => r.name === 'kadri') && 'Turn off the Yeyyadi road for Kadri Manjunath Temple.',
