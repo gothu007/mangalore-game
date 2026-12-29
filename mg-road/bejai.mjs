@@ -30,7 +30,7 @@ export function createBejai(data) {
   const forecourt = [line.at(201, -EDGE), line.at(239, -EDGE), src.mall.at(-1), src.mall[0]].map(p => [...p]);
   const road = {
     ...line, name: 'bejai', base: BASE, limit: LIMIT, first: 30, lane: 2.3, medians: MEDIANS, yard: src.yard, forecourt, stand: src.stand, mall: src.mall, lanes: src.lanes, buildings: src.buildings,
-    arms: [kavoor && { pts: kavoor, half: 7.4, width: 14, reach: 120, open: 60 }, lane && { pts: lane, half: 3.2, width: 5.5, reach: 60, open: 40 }].filter(Boolean),
+    arms: [kavoor && { pts: kavoor, half: 7.4, width: 14, reach: 120, open: 125 }, lane && { pts: lane, half: 3.2, width: 5.5, reach: 60, open: 40 }].filter(Boolean),
     from: START, ranges: PATHS, zebras: [238.5, 281, 450], mouth: (d, side) => side < 0 ? Math.abs(d - 259) < 11 : Math.abs(d - 463) < 5 || Math.abs(d - 266) < 9 || Math.abs(d - 350) < 6,
     // Paved grounds beside the road as [outline, d, share of asphalt]; the last one is the strip between the road edge and the bus stand.
     grounds: [[src.yard, 300, .35], [forecourt, 222, 0], [[[252, 8.6], [359, 8.6], [359, 12.5], [252, 12.5]].map(([d, u]) => line.at(d, u)), 300, .35]],

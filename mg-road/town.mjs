@@ -10,6 +10,7 @@ const BANK = [30, 54];   // where a road climbs to the baked land, the ground is
 
 // via: points that replace the mapped ones between its first and last, where a wall of the imported land stands in the mapped line. stop: where the traffic turns, before a stretch that is too narrow for two lanes. ends: the road is over at the last of these points.
 // Bejai New Road goes on as L C Pai Road, which is an imported set of its own (oss.mjs), so only its beginning is a town street.
+// via2: the same for a second stretch, before the first.
 // half: metres from the middle to the kerb. base: where the pieces of this road are filed. places: name from a world position on.
 const ROADS = {
   manna: { base: 24000, half: 4.6, dual: [-700, -35], title: 'Mannagudda', stop: [146, 1216], via: [[144.4, 1216], [151, 1215.5], [157.6, 1215.3], [164.3, 1215.2], [170.9, 1214.8], [177.6, 1213.6]], places: [[-567, -860, 'Mannagudda Road', 'ಮಣ್ಣಗುಡ್ಡ ರಸ್ತೆ'], [-640, -500, 'Urwa', 'ಉರ್ವ'], [-690, -280, 'Mannagudda', 'ಮಣ್ಣಗುಡ್ಡ'], [-735, 310, 'Mannagudda Road', 'ಮಣ್ಣಗುಡ್ಡ ರಸ್ತೆ'], [-700, 650, 'Alake', 'ಅಳಕೆ'], [-600, 985, 'New Chitra', 'ನ್ಯೂ ಚಿತ್ರಾ'], [-300, 1225, 'Car Street', 'ರಥಬೀದಿ'], [70, 1217, 'Ganapathi High School Road', 'ಗಣಪತಿ ಹೈಸ್ಕೂಲ್ ರಸ್ತೆ']], count: 4 },
@@ -19,9 +20,9 @@ const ROADS = {
   bhagavathi: { base: 30080, half: 3.5, title: 'Bhagavathi Nagar', places: [[136, 324, 'Bhagavathi Nagar', 'ಭಗವತಿ ನಗರ']] },
   mannacross: { base: 31040, half: 3.4, title: 'Mannagudda Cross Road', places: [[-429, -404, 'Mannagudda Cross Road', 'ಮಣ್ಣಗುಡ್ಡ ಅಡ್ಡರಸ್ತೆ']] },
   kudmul: { base: 31840, half: 3.8, title: 'Kudmul Road', via: [[-56.4, 697.3], [-63.3, 697.7], [-70.2, 697.9], [-77.7, 698.2], [-85.2, 699]], places: [[-20, 706, 'Kudmul Road', 'ಕುದ್ಮಲ್ ರಸ್ತೆ']] },
-  jail: { base: 32800, half: 3.6, title: 'Jail Road', stop: [694, 467], ends: true, via: [[702.3, 480.7], [707, 486.5], [711, 490], [715, 493.5], [719, 497], [722.5, 501], [724.3, 506], [725.6, 511.5], [726.3, 516.5], [726.2, 520.8], [727.8, 523.6], [731, 525.7], [734.6, 529.4], [736.8, 534], [740.6, 537], [746, 535.8], [752, 533]], places: [[136, 324, 'Jail Road', 'ಜೈಲ್ ರಸ್ತೆ']] },
-  bejainew: { base: 33920, half: 3.5, title: 'Jail Road', ends: true, via: [[535.7, 157.1], [536.8, 153], [537.6, 144]], places: [[468, 282, 'Jail Road', 'ಜೈಲ್ ರಸ್ತೆ']] },
-  kodialbail: { base: 35200, half: 3.6, title: 'L C Pai Road', via: [[538, -81.6], [546, -78], [554, -73], [561, -69], [567, -66.6], [573.3, -65.3], [580.9, -63.5], [589.1, -61.6], [596.3, -60], [604.3, -58.2], [610.3, -56.5]], ends: true, places: [[30, 94, 'L C Pai Road', 'ಎಲ್.ಸಿ. ಪೈ ರಸ್ತೆ'], [440, -79, 'Kodialguttu Road', 'ಕೊಡಿಯಾಲ್‌ಗುತ್ತು ರಸ್ತೆ']] },
+  jail: { base: 32800, half: 3.6, title: 'Jail Road', stop: [694, 467], ends: true, via2: [[151.4, 325.7], [166.1, 325.8], [182.4, 325.5], [198.9, 326], [215.5, 327.8], [231.6, 330.1], [247.4, 332.9], [259.3, 335.2], [276.3, 336.8], [294.3, 337.1], [309.9, 336.5], [326.3, 335.5], [342.4, 334.6], [353.3, 334.2], [368.4, 333.4], [385, 332.4], [401.3, 331.8], [417.3, 331], [431.1, 326.6], [440.2, 318.9], [448.2, 309.9], [456.1, 300.9], [464.2, 292], [472, 285.5], [482, 282.6], [498, 281.6], [514, 280.6]], via: [[702.3, 480.7], [707, 486.5], [711, 490], [715, 493.5], [719, 497], [722.5, 501], [724.3, 506], [725.6, 511.5], [726.3, 516.5], [726.2, 520.8], [727.8, 523.6], [731, 525.7], [734.6, 529.4], [736.8, 534], [740.6, 537], [746, 535.8], [752, 533]], places: [[136, 324, 'Jail Road', 'ಜೈಲ್ ರಸ್ತೆ']] },
+  bejainew: { base: 33920, half: 3.5, title: 'Jail Road', ends: true, via: [[472.1, 283], [481.2, 272.4], [489, 263.2], [496, 253.5], [502.7, 243.6], [510.6, 232], [517.5, 222.1], [522.6, 211.4], [526, 199.8], [529.4, 188.4], [533.9, 177.2], [535.4, 165.4], [536.3, 154.4], [537.6, 144]], places: [[468, 282, 'Jail Road', 'ಜೈಲ್ ರಸ್ತೆ']] },
+  kodialbail: { base: 35200, half: 2.65, title: 'Kodialguttu Road', via: [[37.2, 98], [51.5, 91.1], [66.2, 84.4], [76, 79.6], [91.1, 72.4], [105.3, 65.8], [119.2, 58.7], [134.5, 48.9], [148.2, 38.7], [161.3, 27.7], [173.2, 19.3], [184.8, 9.9], [198.9, .9], [212.3, -6.1], [226.9, -13.5], [241.2, -21.6], [256.6, -25.9], [271.9, -30.9], [289.7, -37.4], [303.7, -42.8], [318.2, -50.1], [332.1, -57.8], [345.3, -67.3], [359.5, -74.4], [374.5, -76.7], [391.5, -75.3], [403.2, -73.7], [419.9, -71.5], [435.1, -70], [450.4, -69.7], [466.7, -70.2], [483.1, -71.2], [499.5, -72.2], [515.7, -73.3], [531.9, -73.7], [548.4, -72.1], [564.1, -68.5], [573.3, -65.3], [580.9, -63.5], [589.1, -61.6], [596.3, -60], [604.3, -58.2], [610.3, -56.5]], ends: true, places: [[30, 94, 'Kodialguttu Road', 'ಕೊಡಿಯಾಲ್‌ಗುತ್ತು ರಸ್ತೆ']] },
 };
 
 // Nearest point of a line with half-metre points, looked for in two steps.
@@ -36,6 +37,7 @@ function finder(line) {
 
 function createRoad(name, src, cfg, ctx) {
   let mapped = src.line; const closest = p => mapped.reduce((best, q, i) => (Math.hypot(q[0] - p[0], q[1] - p[1]) < Math.hypot(mapped[best][0] - p[0], mapped[best][1] - p[1]) ? i : best), 0);
+  if (cfg.via2) mapped = [...mapped.slice(0, closest(cfg.via2[0])), ...cfg.via2, ...mapped.slice(closest(cfg.via2.at(-1)) + 1)];
   if (cfg.via) mapped = [...mapped.slice(0, closest(cfg.via[0])), ...cfg.via, ...(cfg.ends ? [] : mapped.slice(closest(cfg.via.at(-1)) + 1))];
   let total = 0; for (let i = 1; i < mapped.length; i++) total += Math.hypot(mapped[i][0] - mapped[i - 1][0], mapped[i][1] - mapped[i - 1][1]);
   const line = roadLine(mapped, total - 2), locate = finder(line), length = line.length, P = line.pts, box = P.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [1e9, 1e9, -1e9, -1e9]);
@@ -45,7 +47,7 @@ function createRoad(name, src, cfg, ctx) {
     ...line, name, town: true, title: cfg.title, stop: cfg.stop, base: cfg.base, level: 0, locate, half, wide, places, climbs, count: cfg.count || 1, onward: true, lane: Math.min(2.1, cfg.half / 2 + .1), first: 0, front: 0, back: length, limit: length, turnAt: length, circles: [], shelters: [], yards: [], arms: [], medians: [], cuts: { '-1': [], 1: [] }, lanes: src.lanes, greens: src.greens, buildings: src.buildings,
     near: (x, z, r = 60) => x > box[0] - r && x < box[2] + r && z > box[1] - r && z < box[3] + r,
     // Rise of the road towards baked land that lies higher or lower than this level's own.
-    lift(d) { let h = 0; for (const c of climbs) { const k = (d - c.d) * c.dir; if (k > -1 && k < c.reach) h += c.by * (1 - ss(0, c.reach, k)); } return h; },
+    lift(d) { let h = 0; for (const c of climbs) { const k = (d - c.d) * c.dir; if (k > -8 && k < c.reach) h += c.by * (1 - ss(0, c.reach, k)); } return h; },
     land(x, z, d, u) { const h = climbs.length ? road.lift(d) : 0; return plateAt(x, z, more) + (h ? h * (1 - ss(...BANK, Math.abs(u))) : 0); },
     ground(x, z) { if (ctx.land?.covered(x, z)) return ctx.land.ground(x, z); const { d, u, far } = locate(x, z), h = half(d); return road.land(x, z, d, far > Math.abs(u) + 1 ? far : u) + (far > h && far < h + PATH && road.paths(d, Math.sign(u)) ? .15 : 0); },
     paths: (d, side) => d > road.front + 1 && d < road.back - 1 && !road.cuts[side].some(([a, b]) => d > a && d < b),

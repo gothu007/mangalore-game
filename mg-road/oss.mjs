@@ -23,13 +23,33 @@ const SETS = {
     belongs: () => true,
     routes: [{ name: 'lcpai', main: true, from: 2, first: 14, stop: 26, loops: [24, 40], beyond: [[791.4, -450], [792.2, -458], [792.9, -466]], base: 37000, tar: [-22, -7.5, 7.6], places: [[0, 'L C Pai Road', 'ಎಲ್.ಸಿ. ಪೈ ರಸ್ತೆ']] }],
   },
+  // Kodialguttu Road and Jail Road: the land and houses beside two streets of town.mjs, which keeps their lines and traffic.
+  kodialguttu: { belongs: () => true, routes: [] },
+  jailroad: { belongs: () => true, routes: [] },
+  // ahead: the way from the road before it to the edge of this land; aheadHalf: its half width.
+  kapikad: {
+    belongs: () => true, later: true, at: [140, -950, 380],
+    routes: [{ name: 'kavoor', main: true, from: 2, first: 24, stop: 10, lane: 3, loops: [34, 16], ahead: [[116.5, -547.5], [118, -557], [131, -593], [138, -617], [142, -649], [144.6, -676]], aheadHalf: 7, places: [[0, 'Bejai Kavoor Road', 'ಬಿಜೈ ಕಾವೂರು ರಸ್ತೆ'], [560, 'Kapikad', 'ಕಾಪಿಕಾಡ್']] }],
+  },
+  anegundi: {
+    belongs: () => true, later: true, at: [500, -1060, 330],
+    routes: [{ name: 'anegundi', main: true, from: 4, first: 24, stop: 22, loops: [28, 26], lane: 1.6, ahead: [[141, -1082.4], [151.8, -1083.7], [158.6, -1084.4], [169.1, -1085.6], [178.3, -1086.5], [187.4, -1087.4], [198.1, -1088.5], [204.3, -1089.1], [215.3, -1090.3], [224.8, -1091.1], [234, -1091.6], [243.4, -1091.9], [253.8, -1092]], aheadHalf: 3, places: [[0, 'Anegundi Road', 'ಆನೆಗುಂಡಿ ರಸ್ತೆ']] }],
+  },
+  kapikadnorth: {
+    belongs: () => true, later: true, at: [170, -1480, 330],
+    routes: [{ name: 'kapikadnorth', main: true, from: 0, first: 14, stop: 10, lane: 3, loops: [16, 16], places: [[0, 'Kapikad', 'ಕಾಪಿಕಾಡ್'], [230, 'Bejai Kavoor Road', 'ಬಿಜೈ ಕಾವೂರು ರಸ್ತೆ']] }],
+  },
+  kuntikan: {
+    belongs: () => true, later: true, at: [270, -1900, 330],
+    routes: [{ name: 'kuntikan', main: true, from: 0, first: 14, stop: 24, lane: 4.6, loops: [16, 30], places: [[0, 'Bejai Kavoor Road', 'ಬಿಜೈ ಕಾವೂರು ರಸ್ತೆ'], [100, 'Kuntikan', 'ಕುಂಟಿಕಾನ']] }],
+  },
 };
 
 // The sets in the order in which they are asked for the ground. later: far from the start and beside no town street, so its heights and shapes may come after the others.
 // at: the middle of a set and how far it reaches. nh: its roads are parts of NH 66.
 const NH = { kottara: [-560, -3590, 520], kulur: [-1040, -4490, 560], gurupura: [-1590, -5310, 520], panambur: [-2270, -6110, 580], newport: [-2880, -6950, 520], baikampady: [-3280, -7810, 500], gokulanagar: [-3560, -8610, 420], honnakatte: [-3730, -9410, 480] };
 for (const [name, at] of Object.entries(NH)) SETS[name] = { belongs: () => true, routes: [], later: true, at, nh: true };
-export const SET_NAMES = ['jyoti', 'lcpai', ...Object.keys(NH), ...(new URLSearchParams(location.search).get('sets')?.split(',') || [])]; // ?sets= adds sets that are not finished
+export const SET_NAMES = ['jyoti', 'lcpai', 'kodialguttu', 'jailroad', 'kapikad', 'anegundi', 'kapikadnorth', 'kuntikan', ...Object.keys(NH), ...(new URLSearchParams(location.search).get('sets')?.split(',') || [])]; // ?sets= adds sets that are not finished
 // All plans are asked for at once.
 const plans = Object.fromEntries(SET_NAMES.map(n => { const p = json(new URL(`./${n}/index.json`, import.meta.url)); p.catch(() => {}); return [n, p]; }));
 
@@ -47,10 +67,11 @@ export async function loadOss(ctx, name) {
   const strips = info.roads.map(r => ({ id: r.id, pts: r.pts, left: r.left, right: r.right, half: Math.max(r.left, r.right) + 2.6, box: boxOf(r.pts, 60) }));
   // Hampankatta's own piece of Light House Hill Road ends where this set begins; one line joins the two.
   if (name === 'jyoti' && ctx.ksr) { const pts = ctx.ksr.tail.hill.slice(5); strips.push({ id: 'join', pts, left: 5, right: 5, half: 6.6, box: boxOf(pts, 60) }); }
+  for (const cfg of set.routes) if (cfg.ahead) strips.push({ id: 'ahead', pts: cfg.ahead, left: cfg.aheadHalf, right: cfg.aheadHalf, half: cfg.aheadHalf + 1.4, box: boxOf(cfg.ahead, 60) });
   for (const cfg of set.routes) if (cfg.beyond) strips.push({ id: 'beyond', pts: cfg.beyond, left: 7.6, right: 7.6, half: 10.2, box: boxOf(cfg.beyond, 60) });
   const limits = (list, x, z) => { let best = null; for (const r of list) { if (x < r.box[0] || x > r.box[1] || z < r.box[2] || z > r.box[3]) continue; const q = nearest(r.pts, x, z), over = q.d - r.half; if (over <= 0) return { d: 0 }; if (!best || over < best.d) best = { d: over, nx: (q.x - x) / q.d, nz: (q.z - z) / q.d }; } return best; };
   const roads = set.routes.map(cfg => {
-    const parts = cfg.main ? info.roads.filter(r => r.main >= 0).sort((a, b) => a.main - b.main) : cfg.roads.map(id => byId.get(id)).filter(Boolean), raw = [];
+    const parts = cfg.main ? info.roads.filter(r => r.main >= 0).sort((a, b) => a.main - b.main) : cfg.roads.map(id => byId.get(id)).filter(Boolean), raw = [...cfg.ahead || []];
     for (const r of parts) for (const p of r.pts) if (!raw.length || Math.hypot(p[0] - raw.at(-1)[0], p[1] - raw.at(-1)[1]) > 1) raw.push(p); raw.push(...cfg.beyond || []);
     const line = roadLine(raw, total(raw) - (cfg.beyond ? 2 : 6)), length = line.length, box = boxOf(line.pts, 60);
     const road = {
@@ -63,7 +84,7 @@ export async function loadOss(ctx, name) {
       place(x, z) { if (!road.holds(x, z)) return null; const { d } = road.locate(x, z); return cfg.places.findLast(p => d >= p[0]).slice(1); },
       // Out on the left, round at the far end, back on the right.
       way(u, d0, d1) {
-        const out = [], R = Math.min(u, cfg.lane ? 1.9 : 9); for (let d = d0; d <= d1; d++) out.push(line.at(d, -R)); for (let k = 1; k < 8; k++) { const t = k / 8 * Math.PI; out.push(line.at(d1 + Math.sin(t) * R, -Math.cos(t) * R)); }
+        const out = [], R = Math.min(u, cfg.lane < 2 ? 1.9 : 9); for (let d = d0; d <= d1; d++) out.push(line.at(d, -R)); for (let k = 1; k < 8; k++) { const t = k / 8 * Math.PI; out.push(line.at(d1 + Math.sin(t) * R, -Math.cos(t) * R)); }
         for (let d = d1; d >= d0; d--) out.push(line.at(d, R)); for (let k = 1; k < 8; k++) { const t = k / 8 * Math.PI; out.push(line.at(d0 - Math.sin(t) * R, Math.cos(t) * R)); } return out;
       },
     };
