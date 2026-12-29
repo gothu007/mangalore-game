@@ -1,0 +1,45 @@
+/* Things to do: a small box under the place name, and the list it opens. Colours, type and the place on screen come from hud.css. */
+.mg-goals{position:absolute;left:var(--el,24px);top:var(--goals-top,112px);width:208px;box-sizing:border-box;border-radius:12px;background:var(--panel);font-variant-numeric:tabular-nums}
+.mg-goals-top{display:flex}
+#hud .mg-goals-line{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:40px;padding:0 0 0 16px;border-radius:12px;background:none;color:var(--second);text-align:left;white-space:nowrap;transition:color 120ms var(--ease)}
+#hud .mg-goals-line:hover{color:var(--text)}
+.mg-goals-line b{font-weight:500;color:var(--text)}
+.mg-goals-line i{width:20px;height:20px;margin-left:-4px;color:var(--kerb)}
+#hud .mg-goals-line svg{width:20px;height:20px;fill:currentColor}
+#hud .mg-goals-fold{width:40px;height:40px;padding:0;display:grid;place-items:center;border-radius:12px;background:none;color:var(--muted);transition:color 120ms var(--ease)}
+#hud .mg-goals-fold:hover{color:var(--text)}
+#hud .folded .mg-goals-fold svg{transform:rotate(180deg)}
+.folded .mg-goals-more{display:none}
+.mg-goals-text p{margin:0 0 4px;padding:0 16px;color:var(--second);font-size:13px;line-height:18px}
+.mg-goals-more{padding-bottom:8px}
+.mg-goals-do{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.mg-goals-more .mg-goals-do:not(:empty){padding:4px 8px 0}
+#hud .mg-goals-do button{height:36px;padding:0 12px;border-radius:8px;background:var(--step);color:var(--text);white-space:nowrap;transition:background-color 120ms var(--ease)}
+#hud .mg-goals-do button:hover{background:#3a3c3b}
+#hud .mg-goals-do button.main{background:var(--text);color:var(--ink)}
+#hud .mg-goals-do button.main:hover{background:#fff}
+#hud .mg-goals-do kbd{margin:0 -4px 0 8px}
+
+.mg-goals-list{position:absolute;z-index:1;left:var(--el,24px);top:var(--et,24px);width:320px;max-width:calc(100% - var(--el,24px) - var(--er,24px));max-height:calc(100% - var(--et,24px) - var(--eb,24px));box-sizing:border-box;padding:16px 20px 20px;overflow:auto;overscroll-behavior:contain;color-scheme:dark;scrollbar-width:thin;scrollbar-color:#565854 transparent;border-radius:16px;background:var(--panel-solid);box-shadow:0 12px 32px rgba(0,0,0,.24);pointer-events:auto;font-variant-numeric:tabular-nums}
+.mg-goals-head{display:flex;align-items:center;justify-content:space-between}
+.mg-goals-list h1{margin:0;font-weight:500;font-size:20px;line-height:28px}
+#hud .mg-goals-head button{width:40px;height:40px;margin-right:-8px;padding:0;display:grid;place-items:center;border-radius:10px;background:none;color:var(--second);transition:background-color 120ms var(--ease),color 120ms var(--ease)}
+#hud .mg-goals-head button:hover{background:var(--step);color:var(--text)}
+.mg-goals-list p{margin:4px 0 0;color:var(--second)}
+.mg-goals-list h2{margin:20px 0 4px;font-weight:400;font-size:13px;line-height:16px;color:var(--muted)}
+.mg-goals-list h2+p{margin-top:0}
+.mg-goals-list .mg-goals-do{margin-top:12px}
+.mg-goals-list .reset{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.mg-goals-list .reset p{flex-basis:100%;margin:0}
+.mg-goals-list ul{margin:0;padding:0;list-style:none}
+.mg-goals-list li{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:12px;padding:4px 0;line-height:18px}
+.mg-goals-list li [lang=kn]{grid-column:1;color:var(--muted);font-size:13px}
+.mg-goals-list li small,.mg-goals-list li svg{grid-column:2;grid-row:1/span 2}
+.mg-goals-list li small{font-size:13px;color:var(--second)}
+#hud .mg-goals-list li svg{width:16px;height:16px;color:var(--kerb)}
+
+/* Touch: taller buttons, and the list ends above the driving buttons. On a low screen it stands between them, and the choice of a fare takes the line's place. */
+#hud.touch .mg-goals-do button{height:44px}
+#hud.touch .mg-goals-list{max-height:calc(100% - var(--et,24px) - var(--eb,24px) - 180px)}
+@media (max-width:560px),(max-height:480px){.mg-goals{width:184px}#hud .mg-goals-line{padding-left:12px}.mg-goals-text p{padding:0 12px}}
+@media (max-height:480px){.mg-goals.asking .mg-goals-top{display:none}.mg-goals.asking .mg-goals-more{padding-top:8px}#hud.touch .mg-goals-list{left:calc(var(--el,12px) + 188px);max-width:calc(100% - var(--el,12px) - var(--er,12px) - 352px);max-height:calc(100% - var(--et,12px) - var(--eb,12px))}}

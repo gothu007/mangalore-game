@@ -6,6 +6,7 @@ import { THREE, SECTION, signMaterial, rng } from './core.mjs';
 import { glowing } from './fx.mjs';
 import { roadLine } from './branch.mjs';
 import { bakedLand } from './krr.mjs';
+import { json } from './fetch.mjs';
 import { Face, drawn, flat, lampPost, lines, outward, roof, weather } from './bejai.mjs';
 
 // Height of this level's own land around Hampankatta: flat, with slopes down to 0 at its edges. road.mjs draws it from the same numbers.
@@ -59,7 +60,7 @@ function createTail(src, more) {
 // Everything the other modules ask about this road. The heavy files are read later by krr.mjs.
 export async function loadKsr(ctx) {
   const src = ctx.data.hampankatta; if (!src) return null;
-  const info = await (await fetch(new URL('index.json', files))).json(), krr = ctx.krr;
+  const info = await json(new URL('index.json', files)), krr = ctx.krr;
   const seam = (x, z) => (x - 185) * -.894 + (z - 577) * .447;                       // metres past the line where PVS Circle ends
   const land = bakedLand(info, (x, z) => z < SOUTH && seam(x, z) > 0 && !(x > 228.3 && z < 690) && !krr.covered(x, z)); land.edge = `vKrr.z>${SOUTH}||(vKrr.x-185.)*-.894+(vKrr.z-577.)*.447<0.||(vKrr.x>228.3&&vKrr.z<690.)`;
   const more = ctx.more.length > 0, tail = createTail(src, more), C = CIRCLE;

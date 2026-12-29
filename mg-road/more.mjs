@@ -2,7 +2,7 @@
 //   mangala  Hampankatta, Clock Tower, State Bank, Mangaladevi Temple, Morgan's Gate, Kankanady
 //   falnir   Milagres Church to Kankanady along Falnir Road
 //   kadri    Kadri Kambala Road to Kadri Manjunath Temple
-//   north    Kuloor Ferry Road from Ladyhill circle
+//   north    Kuloor Ferry Road from Ladyhill circle to Kottara Chowki, where NH 66 begins (oss.mjs); its part north of Urwa comes from ferry.mjs
 // d is metres from the start of the road; u is metres to the right when driving away from it. Lines, side roads, circles and mapped outlines follow OpenStreetMap.
 // The land is laid flat (at the height of Hampankatta for the first two). Building heights and most fronts are estimates; every road has the full section of MG Road.
 import { THREE, SECTION, signMaterial, rng } from './core.mjs';
@@ -11,6 +11,7 @@ import { Face, drawn, flat, lines, outward, roof, weather } from './bejai.mjs';
 import { dress, even, inside, nearestOnLine } from './yey.mjs';
 import { LEVEL, TAIL } from './ksr.mjs';
 import { glowing } from './fx.mjs';
+import { FERRY } from './ferry.mjs';
 
 const EDGE = 10.4, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const WIDTH = kind => /primary|secondary/.test(kind) ? 12 : /tertiary/.test(kind) ? 9 : 5.6;
@@ -88,6 +89,9 @@ function mangalaSite({ line, locate, src }) {
   return { ids: [...halls, hall, mall].filter(Boolean).map(q => q.id), yards: [yard], gaps: [[1, Math.min(a, b) + 1, Math.max(a, b) - 1]], halls: halls.map(h => h.pts), main, front: edge, hall: hall?.pts, mall: mall?.pts, maidan, common, clear, open: src.greens.slice(0, 3) };
 }
 
+// Kuloor Ferry Road goes on north of the piece in mg-road-data.json. That piece ends on one of the two carriageways, so its last point is left out.
+const onward = src => ({ ...src, line: [...src.line.slice(0, -1), ...FERRY.line], ...Object.fromEntries(['lanes', 'buildings'].map(k => [k, [...src[k], ...FERRY[k].filter(a => !src[k].some(b => b.id === a.id))]])), greens: [...src.greens, ...FERRY.greens] });
+
 export function createMore(data) {
   const src = data.more; if (!src) return [];
   const tail = roadLine(data.hampankatta.line, TAIL), milagres = []; for (let d = TAIL; d < TAIL + 14; d += 2) milagres.push(tail.at(d, 0));
@@ -111,11 +115,11 @@ export function createMore(data) {
       shelters: ({ marks: m }) => [[120, -1, 'Kadri Kambala', 'ಕದ್ರಿ ಕಂಬಳ'], [m.temple - 90, -1, 'Kadri Temple', 'ಕದ್ರಿ ದೇವಸ್ಥಾನ']],
       signs: ({ marks: m }) => [[40, -9.6, { kn: 'ಕದ್ರಿ ದೇವಸ್ಥಾನ  ↑', en: 'Kadri Manjunath Temple' }], [m.vihar - 40, -9.6, { kn: '←  ಕದ್ರಿ ದೇವಸ್ಥಾನ', en: 'Kadri Manjunath Temple' }], [m.temple - 40, -9.6, { kn: '←  ಕದ್ರಿ ದೇವಸ್ಥಾನ', en: 'Kadri Manjunath Temple' }]],
     }),
-    createRoad('north', src.north, {
-      base: 22400, front: 24, loops: [34, 20], count: 2, title: 'Kottara',
-      places: () => [[0, 'Ladyhill', 'ಲೇಡಿಹಿಲ್'], [170, 'Kuloor Ferry Road', 'ಕುಳೂರು ಫೆರಿ ರಸ್ತೆ'], [560, 'Urwa', 'ಉರ್ವ'], [800, 'Kottara', 'ಕೊಟ್ಟಾರ']],
-      shelters: () => [[90, -1, 'Ladyhill', 'ಲೇಡಿಹಿಲ್'], [500, 1, 'Urwa', 'ಉರ್ವ'], [760, -1, 'Kottara', 'ಕೊಟ್ಟಾರ']],
-      signs: () => [[52, -9.6, { kn: 'ಕೊಟ್ಟಾರ  ↑', en: 'Kottara · Kuloor' }], [60, 9.6, { kn: 'ಲಾಲ್‌ಬಾಗ್  ↑', en: 'Ladyhill · Lalbagh' }, -1]],
+    createRoad('north', onward(src.north), {
+      base: 37600, front: 24, back: 14, stop: .5, onward: true, loops: [34, 24], count: 4, title: 'Kottara',
+      places: ({ end }) => [[0, 'Ladyhill', 'ಲೇಡಿಹಿಲ್'], [170, 'Kuloor Ferry Road', 'ಕುಳೂರು ಫೆರಿ ರಸ್ತೆ'], [560, 'Urwa', 'ಉರ್ವ'], [800, 'Kottara', 'ಕೊಟ್ಟಾರ'], [1240, 'Kuloor Ferry Road', 'ಕುಳೂರು ಫೆರಿ ರಸ್ತೆ'], [end - 260, 'Kottara Chowki', 'ಕೊಟ್ಟಾರ ಚೌಕಿ']],
+      shelters: () => [[90, -1, 'Ladyhill', 'ಲೇಡಿಹಿಲ್'], [500, 1, 'Urwa', 'ಉರ್ವ'], [760, -1, 'Kottara', 'ಕೊಟ್ಟಾರ'], [1500, 1, 'Kottara', 'ಕೊಟ್ಟಾರ'], [2090, -1, 'Kottara Chowki', 'ಕೊಟ್ಟಾರ ಚೌಕಿ']],
+      signs: ({ end }) => [[end - 170, -9.6, { kn: 'ಕೂಳೂರು  ↑', en: 'NH 66 · Kulur · Panambur' }], [end - 90, 9.6, { kn: 'ಲೇಡಿಹಿಲ್  ↑', en: 'Kottara · Ladyhill' }, -1], [52, -9.6, { kn: 'ಕೊಟ್ಟಾರ  ↑', en: 'Kottara · Kuloor' }], [60, 9.6, { kn: 'ಲಾಲ್‌ಬಾಗ್  ↑', en: 'Ladyhill · Lalbagh' }, -1]],
     }),
   ];
 }

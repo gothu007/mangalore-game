@@ -9,9 +9,9 @@ const pictures = mesh => { const out = new Set(); for (const m of [mesh.material
 const pixels = t => (t.image?.width || 0) * (t.image?.height || 0) * (t.generateMipmaps ? 5.33 : 4);
 
 export function createStream(ctx) {
-  const uses = new Map(), fresh = [], pieces = []; let last = null, sent = 0;
-  const take = (thing, size) => { const n = uses.get(thing) || 0; uses.set(thing, n + 1); if (!n) sent += size; return n ? 0 : size; };
-  const drop = (thing, size) => { const n = uses.get(thing) - 1; uses.set(thing, n); if (!n) { sent -= size; thing.dispose(); } };
+  const uses = new Map(), weight = new Map(), fresh = [], pieces = []; let last = null, sent = 0;
+  const take = (thing, size) => { const n = uses.get(thing) || 0; uses.set(thing, n + 1); if (!n) { sent += size; weight.set(thing, size); } return n ? 0 : size; };
+  const drop = thing => { const n = uses.get(thing) - 1; uses.set(thing, n); if (!n) { sent -= weight.get(thing); thing.dispose(); } };
   const add = (root, x, z, reach) => { const meshes = []; root.traverse(o => { if (o.isMesh || o.isPoints || o.isLine) meshes.push(o); }); if (meshes.length) pieces.push({ root, x, z, reach, held: false, meshes: meshes.map(m => ({ m, g: m.geometry, size: bytes(m.geometry), culled: m.frustumCulled, art: [...pictures(m)] })) }); };
   for (const g of ctx.chunks.values()) { const c = g.userData.at ||= ctx.spine.at(g.userData.s); add(g, c.x, c.z, 420); }
   for (const [m, x, z, reach] of ctx.krrMeshes || []) add(m, x, z, reach + 40);
@@ -19,9 +19,11 @@ export function createStream(ctx) {
   const inside = new Set(pieces.flatMap(p => p.meshes.map(q => q.m))); ctx.scene.traverse(o => { if (!o.geometry || inside.has(o)) return; take(o.geometry, 0); for (const t of pictures(o)) take(t, 0); });
 
   const hold = p => { let n = 0; p.held = true; for (const q of p.meshes) { n += take(q.g, q.size); for (const t of q.art) n += take(t, pixels(t)); q.m.frustumCulled = false; fresh.push(q); } return n; };
-  const release = p => { p.held = false; for (const q of p.meshes) { drop(q.g, q.size); for (const t of q.art) drop(t, pixels(t)); if (q.m.isInstancedMesh) q.m.dispose(); } };
+  const release = p => { p.held = false; for (const q of p.meshes) { drop(q.g); for (const t of q.art) drop(t); if (q.m.isInstancedMesh) q.m.dispose(); } };
   const api = {
     get held() { return sent; }, pieces,
+    // A piece of the imported land that was built during the game.
+    add(mesh, x, z, reach) { mesh.visible = false; add(mesh, x, z, reach + 40); },
     // Called before every picture. A new piece is drawn once even if it lies out of view: that sends it.
     update(all = false) {
       for (const q of fresh) q.m.frustumCulled = q.culled; fresh.length = 0;

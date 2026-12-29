@@ -1,6 +1,8 @@
 // Indian street vehicles at true size: smooth lofted bodies, one shared material, one shared atlas.
 //
-// createVehicle(kind, { color, seed, rider }) -> { group, length, width, height, wheels, setBrake, kind }
+// createVehicle(kind, { color, seed, rider, plate }) -> { group, length, width, height, wheels, setBrake, kind, plateColor }
+// plate: any whole number gives the vehicle its own registration. The shader writes it from one row of letters, so it costs
+// no texture and no template. A BatchedMesh leaves the option out and calls setColorAt(id, plateOf(kind, n)) instead.
 // +z is forward and +x is the vehicle's left. The driver sits on the right (-x).
 // Each vehicle draws as one body mesh, one brake lamp mesh and 2 or 3 wheel meshes. Beyond FAR metres it
 // becomes one merged low-detail body plus the lamp mesh. Shapes are cached per kind, colour and variant.
@@ -94,12 +96,13 @@ class Mold {
       const n = hit ? hit.face.normal.clone() : new THREE.Vector3(...d).negate(); if (n.dot(ray.ray.direction) > 0) n.negate(); row.push([p[0] + n.x * off, p[1] + n.y * off, p[2] + n.z * off]); } rows.push(row); }
     this.grid(rows, sk, { tag, uv: cell && ((p, i, j) => cell(i / nu, 1 - j / nv)) });
   }
+  // Plates keep their own 0..1 coordinates in surf, and a surf.w of 3 or -3 marks them.
   // Compact indexed template. Colours and tagged uvs are filled in per variant.
   bake() {
     const seen = new Map(), idx = [], pos = [], nor = [], surf = [], uvs = [], meta = [];
-    for (const q of this.v) { const key = q.slice(0, 8).map(n => Math.round(n * 2e4)).join() + '|' + q[8].c.getHex() + q[8].rough + q[8].slot + q[8].metal + q[8].lit + '|' + q[9]; let i = seen.get(key); if (i === undefined) { i = meta.length; seen.set(key, i); pos.push(q[0], q[1], q[2]); nor.push(q[3], q[4], q[5]); uvs.push(q[6], q[7]); surf.push(q[8].rough, q[8].metal, q[8].coat, q[8].lit); meta.push([q[8], q[9]]); } idx.push(i); }
+    for (const q of this.v) { const key = q.slice(0, 8).map(n => Math.round(n * 2e4)).join() + '|' + q[8].c.getHex() + q[8].rough + q[8].slot + q[8].metal + q[8].lit + '|' + q[9]; let i = seen.get(key); if (i === undefined) { i = meta.length; seen.set(key, i); pos.push(q[0], q[1], q[2]); nor.push(q[3], q[4], q[5]); uvs.push(q[6], q[7]); if (q[8] === PLATE) surf.push(q[6], q[7], q[9] === 'plate2' ? 1 : 0, 3); else surf.push(q[8].rough, q[8].metal, q[8].coat, q[8].lit); meta.push([q[8], q[9]]); } idx.push(i); }
     const f = (a, n) => new THREE.Float32BufferAttribute(a, n);
-    return { index: new THREE.BufferAttribute(new Uint16Array(idx), 1), position: f(pos, 3), normal: f(nor, 3), surf: f(surf, 4), dark: f(surf.map((v, i) => i % 4 === 3 ? 0 : v), 4), uvs, meta, triangles: idx.length / 3 };
+    return { index: new THREE.BufferAttribute(new Uint16Array(idx), 1), position: f(pos, 3), normal: f(nor, 3), surf: f(surf, 4), dark: f(surf.map((v, i) => i % 4 === 3 ? v === 3 ? -3 : 0 : v), 4), uvs, meta, triangles: idx.length / 3 };
   }
 }
 // Fills a baked template with one variant's colours, number plate and livery.
@@ -123,14 +126,25 @@ const NIGHT = `if(uNight>.001){ vec3 nW=inverseTransformDirection(normal,viewMat
   float up=smoothstep(-.3,1.,nW.y),high=max(reflect(-vW,nW).y,0.),c=vSurf.w; give=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.3,.6,.1))),.3)*lit*(.05+.3*up)+lit*vSurf.z*(.03*pow(high,4.)+.3*pow(high,40.));
   if(c>.5) give+=c<1.5?diffuseColor.rgb*vec3(1.,.94,.82)*5.:c<2.5?vec3(1.,.42,.05)*.3:c<3.5?diffuseColor.rgb*.3:c<4.5?diffuseColor.rgb*1.25:c<5.5?diffuseColor.rgb*vec3(1.,.9,.72)*2.2:vec3(1.,.04,.025)*1.1;
   totalEmissiveRadiance=emissive+give*uNight; }`;
+// Writes KA 19 XX 1234 on one line or two. vPlate: number, letters as a * 26 + b, colour (2 white, 3 yellow, 4 green; less means the painted plate stays).
+const NUMBERS = `vec3 plateInk(vec2 q, vec2 dx, vec2 dy) {
+        bool two = vSurfV.z > .5, low = two && q.y < .46; vec2 k = two ? low ? vec2(4. / .7, 1. / .4) : vec2(7. / .88, 1. / .34) : vec2(11.5 / .9, 1. / .74);
+        float s = (q.x - (two ? low ? .15 : .06 : .05)) * k.x, y = (q.y - (two ? low ? .07 : .56 : .13)) * k.y, t = low ? s + 6. : s < 2. ? s : s < 2.5 ? -1. : s < 4.5 ? s - .5 : s < 5. ? -1. : s < 7. ? s - 1. : s < 7.5 ? -1. : s - 1.5;
+        float i = floor(t), n = floor(vPlate.x + .5), l = floor(vPlate.y + .5), ink = 0.;
+        if (i >= 0. && i < 10. && y > 0. && y < 1.) { float c = i < 1. ? 20. : i < 2. ? 10. : i < 3. ? 1. : i < 4. ? 9. : i < 5. ? 10. + floor(l / 26.) : i < 6. ? 10. + mod(l, 26.) : mod(floor(n / (i < 7. ? 1000. : i < 8. ? 100. : i < 9. ? 10. : 1.)), 10.);
+          vec2 m = k * uGlyphs.zw / vec2(36., 1.); ink = 1. - textureGrad(map, uGlyphs.xy + vec2((c + fract(t)) / 36., y) * uGlyphs.zw, dx * m, dy * m).r; }
+        vec2 size = two ? vec2(.26, .14) : vec2(.5, .115), e = min(q, 1. - q) * size; float w = (length(dx * size) + length(dy * size)) + .0004; ink = max(ink, (1. - smoothstep(.0015, .0015 + w, abs(min(e.x, e.y) - .007))) * min(1., .003 / w));
+        return vPlate.z < 2.5 ? mix(vec3(.88, .88, .84), vec3(.007), ink) : vPlate.z < 3.5 ? mix(vec3(.86, .48, .005), vec3(.007), ink) : mix(vec3(.012, .254, .06), vec3(.9, .645, .042), ink); }`;
 function materials() {
   const map = new THREE.CanvasTexture(atlas.canvas); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const adapt = mat => { mat.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vObj; varying vec3 vAt;').replace('#include <project_vertex>', PLACE).replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf; vObj = position;');
+    s.uniforms.uGlyphs = { value: GLYPHS.at };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 surf; attribute vec3 plate; varying vec4 vSurfV; flat varying vec3 vPlate; varying vec3 vObj; varying vec3 vAt;').replace('#include <color_vertex>', 'vColor = color; vPlate = plate;\n#ifdef USE_BATCHING_COLOR\nvPlate = getBatchingColor(getIndirectIndex(gl_DrawID));\n#endif').replace('#include <project_vertex>', PLACE).replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfV = surf; vObj = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec4 vSurf; varying vec3 vObj; varying vec3 vAt;
+      varying vec4 vSurfV; flat varying vec3 vPlate; varying vec3 vObj; varying vec3 vAt; vec4 vSurf; uniform vec4 uGlyphs;
       float vHash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
       float vNoise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(vHash(i),vHash(i+vec3(1,0,0)),f.x),mix(vHash(i+vec3(0,1,0)),vHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(vHash(i+vec3(0,0,1)),vHash(i+vec3(1,0,1)),f.x),mix(vHash(i+vec3(0,1,1)),vHash(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
+      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + NUMBERS).replace('#include <map_fragment>', '#include <map_fragment>\nvSurf = vSurfV; vec2 plateX = dFdx(vSurfV.xy), plateY = dFdy(vSurfV.xy); if (abs(abs(vSurfV.w) - 3.) < .02) { vSurf = vec4(.5, 0., 0., max(vSurfV.w, 0.)); if (vPlate.z > 1.5) diffuseColor.rgb = plateInk(vSurfV.xy, plateX, plateY); }')
       // Near-black texels are glass, rubber or gaps: they keep their own colour instead of the body paint.
       .replace('#include <color_fragment>', `float texLum = dot(diffuseColor.rgb, vec3(.3,.6,.1)), vGlass = 1. - smoothstep(.03, .10, texLum);
         diffuseColor.rgb *= mix(vColor, vec3(1.), vGlass);
@@ -145,7 +159,7 @@ function materials() {
   lampOff = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .22, side: THREE.DoubleSide });
   lampOn = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .22, side: THREE.DoubleSide, emissive: '#f01208', emissiveIntensity: 2.4 });
   for (const m of [lampOff, lampOn]) { m.userData.still = true; m.customProgramCacheKey = () => 'mg-lamp'; m.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;').replace('#include <project_vertex>', PLACE);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vAt;').replace('#include <color_vertex>', 'vColor = color;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;').replace('#include <project_vertex>', PLACE);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSurf; varying vec3 vAt;').replace('#include <lights_physical_fragment>', NIGHT + '\n#include <lights_physical_fragment>'); }; }
   for (const m of [bodyMaterial, lampOff, lampOn]) enrich(m); // here already, because the dents are built on top of these
 }
@@ -461,8 +475,15 @@ function buildBus(m, lamps) {
 const WHITE_GLOSS = skin('#ffffff', .45, 0, .9);
 
 // ---------------------------------------------------------------- number plates
-const PLATES = {};
+const PLATES = {}, GLYPHS = {}, LETTERS = 'ABCDEFGHJKLMNPRSTUVXYZ', PRIVATE = ['M', 'N', 'P'], TWO = ['E', 'H', 'R'], TRADE = ['A', 'B', 'C', 'D'];
+// The registration of vehicle number n, packed for the shader as number, letters, colour. Numbers differ for 9000 vehicles in a row.
+export function plateOf(kind, n, out = new THREE.Color()) {
+  const spec = SPECS[kind]; n = abs(Math.round(n)) || 0; const list = spec.plate !== 'white' ? TRADE : kind === 'scooter' || kind === 'motorbike' ? TWO : PRIVATE, code = q => q.charCodeAt(0) - 65;
+  out.r = 1000 + (n * 7919 + 2143) % 9000; out.g = code(list[(n * 5 + 1) % list.length]) * 26 + code(LETTERS[(n * 13 + 4) % 22]); out.b = spec.plate === 'white' ? 2 : spec.plate === 'yellow' ? 3 : 4; return out;
+}
 function paintPlates() {
+  const row = atlas.cell(36 * 20, 30, (g, w, h) => { g.fillStyle = '#141414'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; [...'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'].forEach((c, i) => { g.save(); g.beginPath(); g.rect(i * 20, 0, 20, h); g.clip(); g.font = '700 38px "Arial Narrow", Arial, sans-serif'; g.translate(i * 20 + 10, h - 1.5); g.scale(min(1, 17 / g.measureText(c).width), 1); g.fillText(c, 0, 0); g.restore(); }); });
+  const o = row(0, 0), e = row(1, 1); GLYPHS.at = new THREE.Vector4(o[0], o[1], e[0] - o[0], e[1] - o[1]);
   const next = rng(1919), L = 'ABCDEFGHJKLMNPRSTUVXYZ', letter = () => L[Math.floor(next() * L.length)];
   for (const [name, bg, fg] of [['white', '#f1f1ec', '#141414'], ['yellow', '#efb810', '#141414'], ['green', '#1c8a45', '#f3d23a']]) PLATES[name] = Array.from({ length: VARIANTS }, () => {
     const series = (name === 'white' ? 'M' : 'A') + letter(), number = String(1000 + Math.floor(next() * 8999)), base = (g, w, h) => { g.fillStyle = bg; g.fillRect(-4, -4, w + 8, h + 8); g.strokeStyle = fg; g.lineWidth = 1.5; g.strokeRect(2, 2, w - 4, h - 4); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; };
@@ -491,7 +512,9 @@ function template(kind, option) {
 }
 const pickNear = hex => { const c = new THREE.Color(hex); let b = 0, d = 9; LIVERIES.forEach((l, i) => { const m = new THREE.Color(l.main), e = abs(m.r - c.r) + abs(m.g - c.g) + abs(m.b - c.b); if (e < d) { d = e; b = i; } }); return b; };
 
-export function createVehicle(kind, { color, seed = 1, rider = false } = {}) {
+// The same shape with one more value, the registration. A per-instance attribute of one entry stays the same for all vertices.
+const numbered = (g, c) => { const o = new THREE.BufferGeometry(); o.setIndex(g.index); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setAttribute('plate', new THREE.InstancedBufferAttribute(new Float32Array([c.r, c.g, c.b]), 3)); o.boundingSphere = g.boundingSphere; return o; };
+export function createVehicle(kind, { color, seed = 1, rider = false, plate } = {}) {
   const spec = SPECS[kind]; if (!spec) throw new Error('Unknown vehicle kind: ' + kind); if (!atlas) prepare();
   const roll = rng(Math.imul(seed + 17, 7919) >>> 0), bike = kind === 'scooter' || kind === 'motorbike', bus = kind === 'bus', auto = spec.build === buildAuto, v = Math.floor(roll() * VARIANTS), pick = l => l[Math.floor(roll() * l.length)];
   const option = bike ? { rider: !!rider } : { alloy: kind === 'suv' || roll() < .45 }, live = bus ? LIVERIES[color ? pickNear(color) : Math.floor(roll() * 3)] : null;
@@ -502,12 +525,12 @@ export function createVehicle(kind, { color, seed = 1, rider = false } = {}) {
     const slots = [null, paint, SHIRTS[v], TROUSERS[(v * 5 + 2) % 6], HELMETS[(v * 5 + 1) % 6], SKINS[v], second].map(c => c && new THREE.Color(c)), p = PLATES[spec.plate][v], cells = { plate: p.one, plate2: p.two, ...live };
     looks.set(key, { body: dress(t.body, slots, cells, on), far: dress(t.far, slots, cells, on) });
   }
-  const look = looks.get(key), group = new THREE.Group(), near = new THREE.Group(), lod = new THREE.LOD(), mesh = (g, m, cast) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; return o; };
+  const plateColor = plate === undefined ? null : plateOf(kind, plate), shape = looks.get(key), look = plateColor ? { body: numbered(shape.body, plateColor), far: numbered(shape.far, plateColor) } : shape, group = new THREE.Group(), near = new THREE.Group(), lod = new THREE.LOD(), mesh = (g, m, cast) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; return o; };
   near.add(mesh(look.body, bodyMaterial, true));
   const wheels = t.wheels.map(w => { const o = mesh(w.geometry, bodyMaterial, bike || auto); o.position.set(...w.at); o.rotation.order = 'YXZ'; near.add(o); return { mesh: o, radius: w.r, steer: w.steer }; });
   lod.addLevel(near, 0); lod.addLevel(mesh(look.far, bodyMaterial, true), FAR); const lamp = mesh(on ? t.lampGeometry : t.lampDark, lampOff, false); group.add(lod, lamp); group.name = kind;
   const [length, width, height] = spec.size;
-  return { group, length, width, height, wheels, kind, setBrake(on) { lamp.material = on ? lampOn : lampOff; } };
+  return { group, length, width, height, wheels, kind, plateColor, setBrake(on) { lamp.material = on ? lampOn : lampOff; } };
 }
 // Triangle counts per kind, for budget checks.
 export function vehicleStats(kind, options = {}) { const v = createVehicle(kind, options), t = [...templates.entries()].filter(([k]) => k.startsWith(kind + '{')).at(-1)[1], w = t.wheels.reduce((n, q) => n + (q.geometry.index.count / 3), 0); return { kind, near: t.body.triangles + t.lamps.triangles + w, body: t.body.triangles, wheels: w, far: t.far.triangles + t.lamps.triangles, meshes: 2 + v.wheels.length, atlas: atlas.bottom }; }

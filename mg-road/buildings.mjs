@@ -23,7 +23,8 @@ const WHITE = [1, 1, 1], GREY = tint('#a8a59c'), DARK = tint('#5a5751');
 
 // ---------------------------------------------------------------- tiling surfaces (texture array)
 
-const loadImage = tex => new Promise((ok, no) => { if (tex.image?.complete && tex.image.width) return ok(tex.image); const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = tex.name; });
+import { image as fetchImage } from './fetch.mjs';
+const loadImage = async tex => tex.image?.complete && tex.image.width ? tex.image : fetchImage(tex.name, { plain: /normal/.test(tex.name) ? 'relief' : 'stone' });
 
 function speckle(c, w, h, r, count, colours, size = 2) {
   for (let i = 0; i < count; i++) { c.globalAlpha = .04 + r() * .16; c.fillStyle = pick(r, colours); c.fillRect(r() * w, r() * h, .5 + r() * size, .5 + r() * size); }
@@ -592,11 +593,14 @@ function roofClutter(w, pts, y, r, st) {
   roofPlant(w, y, fits);
 }
 // Sheet roof on posts over the terrace, seen on many Mangaluru blocks after leaks begin.
-function terraceShed(w, y, depth, r) {
-  const col = tint(pick(r, ['#8b9698', '#4c7898', '#9a4d3c', '#7d8f7f'])), h = 2.3 + r() * .5, L = w.len;
-  w.slope(SURFACE.sheet, col, -.35, L + .35, y + h + 1.2, -depth / 2, y + h, .5); // front pitch
-  const A = w.at(L + .35, y + h, -depth - .3), B = w.at(-.35, y + h, -depth - .3), C = w.at(-.35, y + h + 1.2, -depth / 2), D = w.at(L + .35, y + h + 1.2, -depth / 2); out.surfQuad(SURFACE.sheet, col, A, B, C, D, L, depth / 2); out.surfQuad(SURFACE.sheet, dim(col, .5), B, A, D, C, L, depth / 2);
-  for (let a = .1, n = Math.max(2, Math.round(L / 3.5)), i = 0; i <= n; i++) { const x = a + i * (L - .28) / n; w.box(SURFACE.metal, DARK, x, x + .08, y, y + h + .1, -.25, -.17, 'fblr'); }
+// It covers the largest rectangle behind the front that lies on the building, with posts on both eaves and under the ridge, so nothing hangs in the air.
+function terraceShed(w, pts, y, r) {
+  const col = tint(pick(r, ['#8b9698', '#4c7898', '#9a4d3c', '#7d8f7f'])), h = 2.3 + r() * .5, all = pts.map(([x, z]) => [(x - w.o[0]) * w.rx + (z - w.o[1]) * w.rz, -(x - w.o[0]) * w.nx - (z - w.o[1]) * w.nz]), rear = all.filter(q => q[1] > 1);
+  if (rear.length !== 2) return; const depth = Math.min(rear[0][1], rear[1][1]), x0 = Math.max(0, Math.min(rear[0][0], rear[1][0])), x1 = Math.min(w.len, Math.max(rear[0][0], rear[1][0])), L = x1 - x0; if (depth < 3 || L < 3) return;
+  w.slope(SURFACE.sheet, col, x0 - .35, x1 + .35, y + h + 1.2, -depth / 2, y + h, .5); // front pitch
+  const A = w.at(x1 + .35, y + h, -depth - .3), B = w.at(x0 - .35, y + h, -depth - .3), C = w.at(x0 - .35, y + h + 1.2, -depth / 2), D = w.at(x1 + .35, y + h + 1.2, -depth / 2); out.surfQuad(SURFACE.sheet, col, A, B, C, D, L, depth / 2); out.surfQuad(SURFACE.sheet, dim(col, .5), B, A, D, C, L, depth / 2);
+  for (const [d, up] of [[-.25, .1], [-depth / 2, 1.15], [-depth + .17, .1]]) { w.box(SURFACE.metal, DARK, x0 - .2, x1 + .2, y + h + up - .1, y + h + up, d - .01, d + .09, 'fbulr'); for (let i = 0, n = Math.max(2, Math.round(L / 3.5)); i <= n; i++) { const x = x0 + .1 + i * (L - .28) / n; w.box(SURFACE.metal, DARK, x, x + .08, y, y + h + up, d, d + .08, 'fblr'); } }
+  for (const x of [x0 + .1, x1 - .18]) { for (const [d0, d1, h0, h1] of [[-depth / 2, .45, 1.17, 0], [-depth / 2, -depth - .25, 1.17, 0]]) { const p = [w.at(x, y + h + h0 - .12, d0), w.at(x, y + h + h1 - .12, d1), w.at(x, y + h + h1, d1), w.at(x, y + h + h0, d0)]; out.surfQuad(SURFACE.metal, DARK, ...p, depth / 2, .12); out.surfQuad(SURFACE.metal, DARK, p[1], p[0], p[3], p[2], depth / 2, .12); } }
 }
 function parapet(w, y, r, st, height) {
   const { layer, trim } = st; w.box(layer, trim, -.03, w.len + .03, y + height, y + height + .1, -.2, .07, 'ftulrb'); w.box(layer, st.sideCol, 0, w.len, y, y + height, -.13, 0, 'b');
@@ -665,7 +669,7 @@ function blockBuilding(pts, fronts, sides, type, floors, r, { clutter = true, no
   });
   flatRoof(pts, base, tint('#8f8b80'));
   const w = new Wall(pts[mainEdge], pts[(mainEdge + 1) % pts.length]);
-  if (type !== 'raw' && clutter) { if (type === 'plaster' && pts.length === 4 && r() < .3) terraceShed(w, base, st.depth ?? 10, r); else roofClutter(w, pts, base, r, st); }
+  if (type !== 'raw' && clutter) { if (type === 'plaster' && pts.length === 4 && r() < .3) terraceShed(w, pts, base, r); else roofClutter(w, pts, base, r, st); }
   return top;
 }
 

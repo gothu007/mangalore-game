@@ -1,3 +1,15 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MG Road, Mangaluru</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="mg-road/hud.css"></head>
-<body><canvas id="game" aria-label="Drivable 3D MG Road, Mangaluru"></canvas><div id="hud"></div><div id="loading" role="status"><strong>MG Road, Mangaluru</strong><span>Building the street</span><i><b></b></i></div><script type="module" src="mg-road/main.mjs"></script></body></html>
+<body><canvas id="game" aria-label="Drivable 3D MG Road, Mangaluru"></canvas><div id="hud"></div><div id="loading" role="status"><strong>MG Road, Mangaluru</strong><span>Fetching the game</span><i><b></b></i><p hidden><span></span> <button type="button">Try again</button></p></div>
+<style>body:has(#loading:not([hidden])) #hud{visibility:hidden}@media (prefers-reduced-motion:reduce){#loading b{transition:none}}#loading p{margin:16px 0 0;display:flex;align-items:center;justify-content:space-between;gap:16px}#loading p[hidden]{display:none}#loading button{flex:none;height:36px;padding:0 16px;border:0;border-radius:10px;background:#f0eee6;color:#1c1e1e;font:inherit;font-weight:500;cursor:pointer}#loading button:hover{background:#fff}#loading button:focus-visible{outline:2px solid #e3b126;outline-offset:2px}</style>
+<script>
+// The loading bar. It lives in the page, so it can offer to try again even when no other file arrives.
+(() => { const box = document.getElementById('loading'), [text, note] = box.querySelectorAll('span'), bar = box.querySelector('b'), line = box.querySelector('p'); let share = 0, bytes = 0, idle = 0;
+  box.querySelector('button').onclick = () => location.reload();
+  const offer = words => { note.textContent = words; line.hidden = false; };
+  // share goes from 0 to 1 and never back; moved is the time of the last byte that came in.
+  window.__loading = (words, to, moved = 0, failed = '') => { if (text.textContent !== words) text.textContent = words; else if (!(to > share) && moved === bytes && !failed) return; bytes = moved; if (to > share) { share = to; bar.style.transform = `scaleX(${to})`; } idle = 0; if (failed) offer(failed); else line.hidden = true; };
+  // Counts seconds in which the page could work, so a long step of building is not taken for a standstill.
+  const clock = setInterval(() => { if (box.hidden) return clearInterval(clock); const now = window.__moved?.() || 0; if (now > bytes) { bytes = now; idle = 0; line.hidden = true; } else if (++idle === 20) offer('Nothing has moved for 20 seconds.'); }, 1000);
+})();
+</script><script type="module" src="mg-road/main.mjs"></script></body></html>

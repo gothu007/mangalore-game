@@ -1,9 +1,11 @@
 // Player for the MG Road level: driving, walking, collisions, chase camera, input and sound.
 // Yaw convention: forward = (sin yaw, cos yaw) in (x, z). Positive yaw change turns left, which is local +x.
-import { THREE, rng } from './core.mjs';
+import { THREE } from './core.mjs';
 import { createVehicle } from './vehicles.mjs';
 import { createHud, placeAt } from './hud.mjs';
 import { createCrash } from './crash.mjs';
+import { createSound } from './sound.mjs';
+import { classOf, collide, outcome, pointSpeed, slideFree, specOf, startTip, stepTip } from './physics.mjs';
 
 const LANE = 2.1, EDGE_U = 16, END_MARGIN = 30, STUB_LENGTH = 40, MAX_STEP = .22;
 // top and reverse speeds in m/s, engine push and brakes in m/s², tilt < 0 means the vehicle leans into a turn.
@@ -18,6 +20,9 @@ const HANDLING = {
   motorbike: { top: 30, reverse: 1.5, push: 6.4, brake: 8, steer: .5, grip: 8.5, tilt: -7 },
   minitruck: { top: 24, reverse: 5, push: 3.2, brake: 8, steer: .55, grip: 7, tilt: 1.3 },
 };
+// What a vehicle carries besides its place and speed. yawRate: turning left over from blows, daze: seconds until the tyres and the driver have it again,
+// shock: change of speed of the last moments, over: climbing a kerb, dead: the engine is off, tip: turning over, loose: slides without a driver.
+const WHOLE = { yawRate: 0, daze: 0, shock: 0, over: 0, press: 0, downFor: 0, dead: false, tip: null, loose: false, frontY: null };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 const turn = a => Math.atan2(Math.sin(a), Math.cos(a));
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -49,6 +54,7 @@ function createWorld(ctx) {
   const { spine, junctions, krr, land, ksr } = ctx, CELL = 8, grid = new Map();
   let indexed = -1, stamp = 0; const cameraWalls = [];
   const cellKey = (i, j) => i * 100003 + j;
+  const medianOf = new WeakMap(), onMedian = c => { if (!c.pts) return false; if (!medianOf.has(c)) medianOf.set(c, c.pts.every(([x, z]) => Math.abs(spine.locate(x, z).u) < .9)); return medianOf.get(c); };
   function reindex() {
     grid.clear(); cameraWalls.length = 0; indexed = ctx.colliders.length;
     for (const c of ctx.colliders) {
@@ -57,7 +63,8 @@ function createWorld(ctx) {
       else { x0 = c.x - c.r; x1 = c.x + c.r; z0 = c.z - c.r; z1 = c.z + c.r; }
       if (![x0, x1, z0, z1].every(Number.isFinite)) continue;
       // Median pieces are kerb high: a car hits them, a person steps over.
-      const entry = { pts: c.pts, x: c.x, z: c.z, r: c.r, seen: 0, viewOnly: c.viewOnly, low: c.low || !!c.pts && c.pts.every(([x, z]) => Math.abs(spine.locate(x, z).u) < .9) };
+      const entry = { pts: c.pts, x: c.x, z: c.z, r: c.r, seen: 0, viewOnly: c.viewOnly, low: c.low || onMedian(c), kerb: false };
+      entry.kerb = !!(entry.low && c.pts?.length === 4 && Math.hypot(c.pts[0][0] - c.pts[1][0], c.pts[0][1] - c.pts[1][1]) < 1.2); // a low divider: wheels climb it
       for (let i = Math.floor((x0 - 2) / CELL); i <= Math.floor((x1 + 2) / CELL); i++) for (let j = Math.floor((z0 - 2) / CELL); j <= Math.floor((z1 + 2) / CELL); j++) { const k = cellKey(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(entry); }
       // Only building-sized solids block the camera. Walls, poles and trunks do not.
       let area = 0; if (c.pts) for (let i = 0, j = c.pts.length - 1; i < c.pts.length; j = i++) area += c.pts[j][0] * c.pts[i][1] - c.pts[i][0] * c.pts[j][1];
@@ -111,7 +118,7 @@ function createWorld(ctx) {
           const p = closestOnPolygon(c.pts, x, z); if (!p.inside && p.d >= r) continue;
           let nx = x - p.x, nz = z - p.z, l = Math.hypot(nx, nz);
           if (l < 1e-5) { nx = -p.ez; nz = p.ex; l = Math.hypot(nx, nz) || 1; } else if (p.inside) { nx = -nx; nz = -nz; }
-          hit(nx / l, nz / l, p.inside ? r + p.d : r - p.d, c.low);
+          hit(nx / l, nz / l, p.inside ? r + p.d : r - p.d, c.kerb);
         } else { const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), depth = r + c.r - d; if (depth > 0) d > 1e-5 ? hit(dx / d, dz / d, depth) : hit(1, 0, depth); }
       }
     },
@@ -192,6 +199,16 @@ function createPerson() {
   let phase = 0, moving = 0, idle = 0;
   return {
     group,
+    // Limp limbs of somebody who tumbles. t: seconds since the fall, loose 0..1: how much of it shows, air: arms and legs swing wide.
+    tumble(t, loose, air) {
+      const w = air ? 1 : .35, a = Math.sin(t * 9), b = Math.cos(t * 7.3), up = Math.sin(Math.min(1, 1 - loose) * Math.PI); // up: knees bend on the way back to the feet
+      for (const [S, o, m] of [['L', a, 1], ['R', -b, -1]]) {
+        bone['leg' + S].rotation.x = loose * (-.35 + o * .7 * w) - up * 1.1; bone['leg' + S].rotation.z = m * loose * (.16 + .12 * w); bone['shin' + S].rotation.x = loose * (.55 - o * .5 * w) + up * 1.7; bone['foot' + S].rotation.x = loose * .3 - up * .6;
+        bone['arm' + S].rotation.x = loose * (-1.1 + b * m * .8 * w); bone['arm' + S].rotation.z = m * (.03 + loose * (.8 + .4 * w * a)); bone['fore' + S].rotation.x = -.14 - loose * (.5 + .4 * w * o);
+      }
+      bone.hips.position.y = .92 - up * .3; bone.hips.rotation.y = loose * a * .25 * w; bone.spine.rotation.set(.02 + loose * (.22 + b * .15 * w) + up * .5, 0, 0); bone.head.rotation.x = loose * -.2; bone.head.rotation.y = loose * a * .4 * w; moving = 0;
+    },
+    settle() { for (const n of ['legL', 'legR']) bone[n].rotation.z = 0; },
     // Returns true when a foot lands.
     animate(dt, speed) {
       const run = smooth(2.2, 5, speed); moving += (Math.min(1, speed / .9) - moving) * ease(10, dt); idle += dt;
@@ -215,51 +232,18 @@ function createPerson() {
   };
 }
 
-// ---------------------------------------------------------------- sound: nothing is created until the player turns it on
-function createSound() {
-  let ac, master, on = false, engineA, engineB, engineGain, engineTone, skidGain, windGain, hornGain, noise;
-  function setup() {
-    ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0; master.connect(ac.destination);
-    noise = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate); const d = noise.getChannelData(0), r = rng(77); let brown = 0;
-    for (let i = 0; i < d.length; i++) { const w = r() * 2 - 1; brown = (brown + .03 * w) / 1.03; d[i] = w * .25 + brown * 2.2; }
-    const loop = (type, freq, q, gain) => { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = gain; s.connect(f).connect(g).connect(master); s.start(); return g; };
-    const tone = (type, freq, out) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = freq; o.connect(out); o.start(); return o; };
-    loop('lowpass', 420, .3, .075); // quiet street
-    skidGain = loop('bandpass', 1300, 2.5, 0); windGain = loop('highpass', 900, .3, 0);
-    engineTone = ac.createBiquadFilter(); engineTone.type = 'lowpass'; engineTone.frequency.value = 300; engineGain = ac.createGain(); engineGain.gain.value = 0; engineTone.connect(engineGain).connect(master);
-    engineA = tone('sawtooth', 40, engineTone); engineB = tone('triangle', 20, engineTone);
-    const hornTone = ac.createBiquadFilter(); hornTone.type = 'lowpass'; hornTone.frequency.value = 2200; hornGain = ac.createGain(); hornGain.gain.value = 0; hornTone.connect(hornGain).connect(master);
-    tone('sawtooth', 415, hornTone); tone('sawtooth', 494, hornTone);
-  }
-  const to = (param, v, t = .06) => param.setTargetAtTime(v, ac.currentTime, t);
-  function burst(freq, gain, length) { if (!on) return; const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime; s.buffer = noise; f.type = 'lowpass'; f.frequency.value = freq; g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0008, t + length); s.connect(f).connect(g).connect(master); s.start(t, (t * 7.3) % 2); s.stop(t + length); }
-  return {
-    get on() { return on; },
-    set(next) { on = next; if (on && !ac) setup(); if (ac) { if (on) ac.resume(); to(master.gain, on ? .5 : 0, .08); } },
-    quiet(q) { if (ac) to(master.gain, on && !q ? .5 : 0, .08); },
-    step() { burst(700, .16, .09); }, thump(v) { burst(240, clamp(v * .09, .08, .7), .28); },
-    update(car, inCar, throttle, slip, horn) {
-      if (!on) return;
-      const v = Math.abs(car.speed), gears = [0, 6, 11, 17, 24, 40]; let g = 1; while (v > gears[g] && g < 5) g++;
-      const revs = clamp(v < 1 ? .16 + throttle * .25 : .28 + .72 * (v - gears[g - 1] * .55) / (gears[g] - gears[g - 1] * .55), .15, 1), hz = 26 + revs * 105;
-      to(engineA.frequency, hz, .05); to(engineB.frequency, hz / 2, .05); to(engineTone.frequency, 180 + revs * 520 + throttle * 420); to(engineGain.gain, inCar ? .05 + revs * .05 + throttle * .05 : 0);
-      to(skidGain.gain, inCar && slip > 1.4 ? clamp(slip * .05, 0, .3) : 0, .04); to(windGain.gain, inCar ? clamp(v / 30, 0, 1) ** 2 * .06 : 0); to(hornGain.gain, horn ? .1 : 0, .012);
-    },
-  };
-}
-
 // ---------------------------------------------------------------- the module
 export function build(ctx) {
-  const { scene, spine, camera } = ctx, world = createWorld(ctx), person = createPerson(), sound = createSound(), crash = ctx.crash = createCrash(ctx);
+  const { scene, spine, camera } = ctx, world = createWorld(ctx), person = createPerson(), sound = ctx.sound = createSound(ctx), crash = ctx.crash = createCrash(ctx);
   scene.add(person.group);
   // Road coordinates over both roads: s below -30 is KRR Road, towards Bunts Hostel.
   const { krr } = ctx, FIRST = krr ? krr.end + 22 : -END_MARGIN + 4, START_S = 24;
   const { locate, frame } = ctx.route, groundAt = (x, z) => world.ground(spine.locate(x, z), x, z);
   const spot = (s, u) => { const f = frame(s); return { x: f.x + f.nx * u, z: f.z + f.nz * u }; };
   const held = new Set(), player = ctx.player = { x: 0, z: 0, yaw: 0, speed: 0, inCar: true, s: START_S, u: -LANE, horn: false };
-  const foot = { x: 0, z: 0, y: 0, yaw: 0, speed: 0, vx: 0, vz: 0 };
+  const foot = { length: .5, width: .5, down: null, x: 0, z: 0, y: 0, yaw: 0, speed: 0, vx: 0, vz: 0 };
   const parked = ctx.playerVehicles = ctx.leftVehicles = []; // vehicles the player has left on the street
-  let started = false, paused = false, time = 0, car = null, unstuck = 0, trapped = 0, bumps = 0, thumpWait = 0, candidate = null, cameraMode = 0;
+  let started = false, paused = false, time = 0, car = null, unstuck = 0, trapped = 0, saidEnd = 0, waiting = 0, bumps = 0, thumpWait = 0, candidate = null, cameraMode = 0;
 
   const meshesOf = group => { const list = []; group.traverse(o => { if (o.isMesh) list.push(o); }); return list; };
   // Body leans on its springs while the wheels stay on the road, so the body parts move into their own group.
@@ -268,51 +252,142 @@ export function build(ctx) {
     for (const child of [...v.group.children]) if (!wheels.has(child)) sprung.add(child);
     v.group.add(sprung); rig.add(v.group); rig.rotation.order = 'YXZ'; for (const w of v.wheels) w.mesh.rotation.order = 'YXZ'; scene.add(rig);
     const r = v.width / 2, reach = Math.max(0, v.length / 2 - r), n = reach < .15 ? 1 : Math.ceil(reach * 2 / (r * 1.1)) + 1;
-    return { ...v, options, meshes, rig, sprung, handling: HANDLING[kind], base: v.length * .62, radius: r, probes: Array.from({ length: n }, (_, i) => n === 1 ? 0 : -reach + 2 * reach * i / (n - 1)), x, z, yaw, vx: 0, vz: 0, speed: 0, slip: 0, spin: 0, steer: 0, y: 0, pitch: 0, roll: 0, pitchV: 0, rollV: 0, tiltX: 0, tiltZ: 0, throttle: 0 };
+    return { ...v, options, meshes, rig, sprung, handling: HANDLING[kind], base: v.length * .62, radius: r, probes: Array.from({ length: n }, (_, i) => n === 1 ? 0 : -reach + 2 * reach * i / (n - 1)), x, z, yaw, vx: 0, vz: 0, speed: 0, slip: 0, spin: 0, steer: 0, y: 0, pitch: 0, roll: 0, pitchV: 0, rollV: 0, tiltX: 0, tiltZ: 0, throttle: 0, ...WHOLE };
   }
+  // Puts a vehicle back in order: on its wheels, engine running, nothing left of the last blow.
+  const mend = c => { if (c.dead || c.tip) crash.repair(c); Object.assign(c, WHOLE, { roll: 0, rollV: 0 }); return c; };
   const start = spot(START_S, -LANE);
   car = makeCar('hatchback', { color: '#a81f1c', seed: 4, rider: true }, start.x, start.z, frame(START_S).yaw);
 
   const key = (...codes) => codes.some(c => held.has(c)) ? 1 : 0;
-  const obstacles = self => { const out = []; for (const t of ctx.traffic || []) if (!t.taken && Math.abs(t.x - self.x) < 16 && Math.abs(t.z - self.z) < 16) out.push(t); for (const p of parked) if (p !== self) out.push(p); return out; };
+  const massOf = b => specOf(b.kind).mass, WALL = {}, KERB = {};
+  const near = (t, b, more) => (t.x - b.x) ** 2 + (t.z - b.z) ** 2 < ((t.length + t.width + b.length + b.width) / 2 + more) ** 2;
+  // Vehicles close to a body: { t, q, left }, q the physics body once there is a touch.
+  function around(b, more = .5) {
+    const out = []; for (const t of ctx.traffic || []) if (!t.taken && near(t, b, more)) out.push({ t, q: null }); for (const p of parked) if (p !== b && near(p, b, more)) out.push({ t: p, q: p, left: true });
+    if (b !== car && player.inCar && b !== foot && near(car, b, more)) out.push({ t: car, q: car }); return out;
+  }
+  // Which way a push rolls a body over: 1 lifts its left side.
+  const sideOf = (c, nx, nz) => { const left = nx * Math.cos(c.yaw) - nz * Math.sin(c.yaw); return Math.abs(left) > .08 ? -Math.sign(left) : c.yawRate < 0 ? -1 : 1; };
+  const rolls = (c, dv, nx, nz) => classOf(c.kind) === classOf('auto') || Math.abs(nx * Math.cos(c.yaw) - nz * Math.sin(c.yaw)) > .4; // a car that runs straight into something does not fall on its side
 
-  // Resolves every overlap of a body made of circles. Returns the deepest overlap that is still left.
-  function collide(body, probes, radius, { isCar }) {
-    const boxes = obstacles(body); let left = 0;
+  // Moves a vehicle out of everything it overlaps, both sides by their weight, then gives one blow for each thing it touches. Returns the deepest overlap that is still left.
+  function touch(b, dt) {
+    const list = around(b), hits = []; let left = 0, pressed = false; b.over = Math.max(0, b.over - dt);
+    const meet = (e, nx, nz, depth, o) => {
+      if (depth < 1e-4) return; const px = b.x + Math.sin(b.yaw) * o - nx * b.radius, pz = b.z + Math.cos(b.yaw) * o - nz * b.radius; let share = 1;
+      if (e.t && !e.q) e.q = ctx.npc?.body(e.t) || null;
+      if (e.q) { const [ax, az] = pointSpeed(b, px, pz), [bx, bz] = pointSpeed(e.q, px, pz), m = massOf(e.q); if ((ax - bx) * nx + (az - bz) * nz < -.02) share = m / (m + massOf(b)); }
+      left = Math.max(left, depth); b.x += nx * depth * share; b.z += nz * depth * share; if (share < 1) { e.q.x -= nx * depth * (1 - share); e.q.z -= nz * depth * (1 - share); }
+      let h = hits.find(h => h.e === e && (h.nx * nx + h.nz * nz) > .6 * Math.hypot(h.nx, h.nz)); if (!h) hits.push(h = { e, nx: 0, nz: 0, px: 0, pz: 0, w: 0, bx: 0, bz: 0 }); h.bx += nx * depth * (1 - share); h.bz += nz * depth * (1 - share); h.nx += nx * depth; h.nz += nz * depth; h.px += px * depth; h.pz += pz * depth; h.w += depth;
+    };
+    // Wheels go over a low kerb at a fair angle and lose some speed. At a flat angle the kerb guides them along.
+    const kerb = (nx, nz, depth, o) => {
+      if (b.over > 0) { b.over = .12; return; } const into = -(b.vx * nx + b.vz * nz), v = Math.hypot(b.vx, b.vz); if (into > .02 && into > v * .45) pressed = true;
+      if (into > 1.6 && into > v * .22 || b.press > .3) { b.over = .12; b.press = 0; climb(b, nx, nz, Math.max(into, 0), o); } else meet(KERB, nx, nz, depth, o);
+    };
     for (let pass = 0; pass < 4; pass++) {
       left = 0;
-      for (const o of probes) {
-        const ox = Math.sin(body.yaw) * o, oz = Math.cos(body.yaw) * o;
-        const hit = (nx, nz, depth, soft = false, tvx = 0, tvz = 0, other = null) => {
-          const px = body.x + ox - nx * radius, pz = body.z + oz - nz * radius; // where the bodies touch
-          left = Math.max(left, depth); body.x += nx * depth; body.z += nz * depth;
-          if (isCar) body.yaw += clamp(depth * (oz * nx - ox * nz) * .3, -.03, .03); // a glancing nose swings along the wall
-          const into = (body.vx - tvx) * nx + (body.vz - tvz) * nz; if (into >= 0) return;
-          const push = -into * (isCar ? 1.12 : 1); body.vx += nx * push; body.vz += nz * push;
-          const tx = -nz, tz = nx, slide = body.vx * tx + body.vz * tz, scrub = Math.min(Math.abs(slide), -into * .32) * Math.sign(slide); body.vx -= tx * scrub; body.vz -= tz * scrub;
-          if (isCar && -into > 1.6) crash.hit(car, { x: px, z: pz, nx, nz, v: -into, soft });
-          if (isCar && -into > 3 && other && !other.parked && !parked.includes(other)) crash.say(other.id ?? 0, other.x, 2.1 + (other.y || 0), other.z);
-          if (isCar && -into > 1.5) { bumps++; body.pitchV += clamp(-into, 0, 9) * .035 * Math.sign(o || 1); if (thumpWait <= 0) { sound.thump(-into); thumpWait = .25; } }
-        };
-        for (const b of boxes) { const fx = Math.sin(b.yaw) * (b.speed || 0), fz = Math.cos(b.yaw) * (b.speed || 0); boxHit(b, body.x + ox, body.z + oz, radius, (nx, nz, d) => hit(nx, nz, d, false, fx, fz, b)); }
-        if (isCar) world.medianHit(body.x + ox, body.z + oz, radius, spine.locate(body.x + ox, body.z + oz), (nx, nz, d) => hit(nx, nz, d, true));
-        world.statics(body.x + ox, body.z + oz, radius, hit, !isCar);
+      for (const o of b.probes) {
+        const x = () => b.x + Math.sin(b.yaw) * o, z = () => b.z + Math.cos(b.yaw) * o;
+        for (const e of list) boxHit(e.q || e.t, x(), z(), b.radius, (nx, nz, d) => meet(e, nx, nz, d, o));
+        world.medianHit(x(), z(), b.radius, spine.locate(x(), z()), (nx, nz, d) => kerb(nx, nz, d, o));
+        world.statics(x(), z(), b.radius, (nx, nz, d, low) => low ? kerb(nx, nz, d, o) : meet(WALL, nx, nz, d, o));
       }
       if (left < .002) break;
     }
+    b.press = pressed ? b.press + dt : 0; for (const h of hits) blow(b, h); return left;
+  }
+  function blow(b, { e, nx, nz, px, pz, w, bx, bz }) {
+    const l = Math.hypot(nx, nz) || 1; let wall = !e.q; nx /= l; nz /= l; px /= w; pz /= w; const vx = b.vx, vz = b.vz; let r;
+    if (e.q) { const w = b.yawRate; r = collide(b, e.q, nx, nz, px, pz); if (r && e.t.parked && !e.t.npc && r.dvb < .35) { b.vx = vx; b.vz = vz; b.yawRate = w; b.x += bx; b.z += bz; r = collide(b, null, nx, nz, px, pz, { bounce: 0 }); wall = true; e = { t: e.t }; } } // its brakes hold it: a wall after all
+    else { const v = e.t?.speed || 0, mx = Math.sin(e.t?.yaw || 0) * v, mz = Math.cos(e.t?.yaw || 0) * v; b.vx -= mx; b.vz -= mz; r = collide(b, null, nx, nz, px, pz, { bounce: .05, rub: e === KERB ? .1 : .25 }); b.vx += mx; b.vz += mz; } // a vehicle without a body of its own is a wall that moves
+    if (!r) return;
+    if (e.q === car) hurt(r.dvb, -nx, -nz, px, pz, r.closing, e, car.vx, car.vz); else if (e.left) knock(e.q, r.dvb, -nx, -nz, px, pz); else if (e.q) ctx.npc.struck(e.t, e.q, r.dvb, { px, pz, nx, nz, by: 'player' });
+    if (r.closing > 3 && (wall || e.left)) ctx.crashed?.({ x: px, z: pz, v: r.closing, by: 'player' });
+    b === car && player.inCar ? hurt(r.dva, nx, nz, px, pz, r.closing, e, vx, vz) : knock(b, r.dva, nx, nz, px, pz);
+  }
+  function climb(b, nx, nz, into, o) {
+    const s = specOf(b.kind), dv = Math.min(into, into * (s.fall ? .42 : { small: .35, medium: .24, heavy: .1 }[s.cls]) + .2, s.fall ? 9 : classOf(b.kind).wreckAt * .9), vx = b.vx, vz = b.vz; b.vx += nx * dv; b.vz += nz * dv;
+    if (b === car && player.inCar) { hurt(dv, nx, nz, b.x + Math.sin(b.yaw) * o, b.z + Math.cos(b.yaw) * o, into, KERB, vx, vz); b.pitchV -= clamp(into * .16, .3, 1.5) * Math.sign(o || 1); shake(clamp(into * .05, .05, .4)); }
+  }
+
+  // What a blow does to the player's vehicle: a shake, a moment of weak steering, a dead engine, or a fall. (vx, vz) is the speed before it.
+  function hurt(dv, nx, nz, px, pz, closing, e, vx, vz) {
+    const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), side = nx * fz - nz * fx, v = e === KERB ? closing * .4 : Math.max(dv, closing * .3); car.shock += dv; // one crash is often several blows in a row
+    if (v > 1.6 && e !== KERB) crash.hit(car, { x: px, z: pz, nx, nz, v });
+    if (closing > 3 && e.t && e.t !== car && !e.left && !e.t.parked) crash.say(e.t.id ?? 0, e.t.x, 2.1 + (e.t.y || 0), e.t.z);
+    if (closing > 1.5) { bumps++; if (thumpWait <= 0) { v > 5 ? sound.crunch(v, car.kind) : sound.thump(v); thumpWait = .25; } }
+    if (dv > .4 && e !== KERB) { car.pitchV -= (nx * fx + nz * fz) * clamp(dv, 0, 9) * .04; car.rollV -= side * clamp(dv, 0, 9) * (car.handling.tilt < 0 ? .5 : .07); } if (dv > 1.5) shake(clamp(dv / 13, 0, 1));
+    if (car.tip) return; const c = classOf(car.kind), hard = car.shock, what = outcome(car.kind, hard); if (what === 'none' || what === 'bump') return;
+    car.daze = Math.max(car.daze, clamp(.2 + 1.6 * (hard / c.wreckAt - .5), .2, 1.1)); if (what === 'spin' || car.dead && what === 'wreck') return;
+    if (specOf(car.kind).fall) return throwRider(vx, vz, hard, sideOf(car, nx, nz));
+    if (what === 'flip' && rolls(car, hard, nx, nz)) { car.tip = startTip(sideOf(car, nx, nz), hard, car.kind); ctx.notice?.('Turned over'); } else if (!car.dead) ctx.notice?.('Engine stopped');
+    car.dead = true; car.downFor = 0; car.throttle = 0;
+  }
+  const calm = matchMedia('(prefers-reduced-motion: reduce)'), shake = k => { if (!calm.matches) view.shake = Math.max(view.shake, k); };
+  // A blow to a vehicle nobody sits in.
+  function knock(c, dv, nx, nz, px, pz) {
+    if (!c.loose && dv < .3) { c.vx = c.vz = c.yawRate = 0; poseCar(c, .2); return; } c.loose = true; if (dv > 1.5 && c !== car) sound.at?.('crash', c.x, c.z, Math.min(1, dv / 12), c.kind); if (dv > 1.6 && px !== undefined) crash.hit(c, { x: px, z: pz, nx, nz, v: dv });
+    if (!c.tip && (specOf(c.kind).fall ? dv > 1.6 : outcome(c.kind, dv) === 'flip' && rolls(c, dv, nx, nz))) c.tip = startTip(sideOf(c, nx, nz), dv, c.kind);
+  }
+  ctx.pushLeft = (b, body, dv, { nx, nz, px, pz } = {}) => {
+    if (!parked.includes(b)) return; if (body && body !== b) { b.vx = body.vx; b.vz = body.vz; b.yawRate = body.yawRate || 0; b.x = body.x; b.z = body.z; b.yaw = body.yaw; } const v = Math.hypot(b.vx, b.vz) || 1; knock(b, dv, nx ?? b.vx / v, nz ?? b.vz / v, px, pz);
+  };
+  // Traffic that runs into the player. n points from the traffic body to the player. The caller goes on with its own body.
+  ctx.hitPlayer = (body, { nx, nz, px, pz, t }) => {
+    if (!started || waiting) return null;
+    if (player.inCar) { const vx = car.vx, vz = car.vz, r = collide(car, body, nx, nz, px, pz); if (r) hurt(r.dva, nx, nz, px, pz, r.closing, { t }, vx, vz); return r; }
+    if (foot.down) return null; const [bx, bz] = pointSpeed(body, px, pz), closing = (bx - foot.vx) * nx + (bz - foot.vz) * nz; if (closing <= .3) return null;
+    if (closing < 2) { foot.vx += nx * closing; foot.vz += nz * closing; } else { const v = Math.min(closing * .7, 6); tumble(nx * v, nz * v, closing); sound.thump(3); }
+    body.vx -= nx * closing * .04; body.vz -= nz * closing * .04; return { closing, dva: closing, dvb: closing * .04 };
+  };
+  // The person is thrown, slides, lies for a moment and gets up again. a: how far the body has turned over forwards, h: height over the ground.
+  function tumble(vx, vz, hard, from = null) {
+    if (Math.hypot(vx, vz) > .8) foot.yaw = Math.atan2(vx, vz); foot.vx = vx; foot.vz = vz; foot.speed = 0; foot.down = { t: 0, h: .1, up: 1.7 + Math.min(hard, 12) * .14, a: .25, rate: 4 + Math.min(hard, 12) * .25, air: true, stand: 0, goal: 0, from };
+  }
+  function throwRider(vx, vz, hard, side) {
+    const v = Math.hypot(vx, vz), k = v > .1 ? Math.min(v * .75, 8) / v : 0, c = car; Object.assign(c, { tip: startTip(side, hard, c.kind), loose: true, steer: 0, throttle: 0, braking: false, daze: 0 });
+    setRider(c, false); parked.push(c); player.inCar = false; person.group.visible = true; Object.assign(foot, { x: c.x, z: c.z, y: c.y, yaw: c.yaw }); tumble(vx * k, vz * k, hard, c); trim(); sound.at?.('fall', c.x, c.z, Math.min(1, hard / 10)); ctx.notice?.('You fell off');
+  }
+  function fallStep(dt) {
+    const d = foot.down; d.t += dt; const vx = foot.vx, vz = foot.vz;
+    if (d.air) { d.up -= 9.8 * dt; d.h += d.up * dt; d.a += d.rate * dt; if (d.h <= 0) { d.h = 0; foot.vx *= .72; foot.vz *= .72; sound.thump(1.5); if (d.up < -2) d.up *= -.28; else { d.air = false; d.goal = Math.PI / 2 + Math.PI * Math.round((d.a + d.rate * .08 - Math.PI / 2) / Math.PI); } } }
+    else { const v = Math.hypot(vx, vz), k = v > 0 ? Math.max(0, 1 - 6.5 * dt / v) : 0; foot.vx *= k; foot.vz *= k; if (!d.stand) d.a += (d.goal - d.a) * ease(9, dt); if (d.t > 1.7 && v < .3 || d.t > 3.2) { if (!d.stand) d.flat = d.a; d.stand += dt / .9; const upright = Math.PI * 2 * Math.round(d.flat / (Math.PI * 2)); d.a = d.flat + (upright - d.flat) * smooth(0, 1, d.stand); } }
+    foot.x += foot.vx * dt; foot.z += foot.vz * dt; contain(foot, dt); pushOut(foot, .28 + .17 * (1 - Math.min(1, d.stand)), d.from);
+    if ((vx - foot.vx) ** 2 + (vz - foot.vz) ** 2 > 4 && d.air && d.rate > 0) { d.rate *= -.5; foot.vx -= vx * .15; foot.vz -= vz * .15; } // stopped by a wall: falls back from it
+    foot.speed = 0;
+    if (d.stand >= 1) { foot.down = null; foot.vx = foot.vz = 0; rise(); if (d.from && parked.includes(d.from)) ctx.notice?.(ctx.touching ? 'Get back on with the door button, or tap the lane button' : 'Press E beside it to get back on, or R to go to the road', { time: 4 }); }
+  }
+  const rise = () => { person.settle(); person.group.rotation.x = 0; };
+
+  // Pushes the person on foot out of whatever they stand in. except: the bike they just fell from.
+  function pushOut(body, radius, except = null) {
+    const boxes = around(body, 1); let left = 0;
+    const hit = (nx, nz, depth) => { left = Math.max(left, depth); body.x += nx * depth; body.z += nz * depth; const into = body.vx * nx + body.vz * nz; if (into < 0) { body.vx -= nx * into; body.vz -= nz * into; } };
+    for (let pass = 0; pass < 4; pass++) { left = 0; for (const { t } of boxes) if (t !== except) boxHit(t, body.x, body.z, radius, hit); world.statics(body.x, body.z, radius, hit, true); if (left < .002) break; }
     return left;
+  }
+  // A vehicle that slides without anybody in control.
+  function slide(c, dt) { const moves = slideFree(c, dt), turns = c.tip ? stepTip(c.tip, dt) : false; c.shock *= Math.exp(-7 * dt); contain(c, dt); touch(c, dt); c.speed = c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw); c.slip = Math.abs(c.vx * Math.cos(c.yaw) - c.vz * Math.sin(c.yaw)); c.spin += c.speed * dt; return moves || turns; }
+  function moveLeft(dt) {
+    for (const c of [...parked]) if (c.loose) { const n = Math.max(1, Math.ceil(Math.hypot(c.vx, c.vz) * dt / MAX_STEP)); let on = false; for (let i = 0; i < n; i++) on = slide(c, dt / n); if (!on) { c.loose = false; c.vx = c.vz = c.speed = c.yawRate = 0; } poseCar(c, dt); }
   }
   // Soft limits: outward speed fades and the body is eased back in.
   function contain(body, dt) {
     const o = world.outside(body.x, body.z, spine.locate(body.x, body.z)); if (!o) return;
-    const out = -(body.vx * o.nx + body.vz * o.nz), stop = out > 0 ? out * clamp(dt * 7 + o.d * .4, 0, 1) : 0, back = o.d > 1.2 ? o.d - 1.2 + dt : o.d * ease(4, dt);
+    // Thick going rather than a wall: it takes about two metres to stop a car.
+    const out = -(body.vx * o.nx + body.vz * o.nz), stop = out > 0 ? out * clamp(dt * (2.5 + o.d * 4), 0, 1) : 0, back = o.d > 3 ? o.d - 3 + dt : o.d * ease(1.6, dt);
+    if (out > 5 && body === car && player.inCar && time > saidEnd) { saidEnd = time + 8; ctx.notice?.('The road ends here'); }
     body.vx += o.nx * stop; body.vz += o.nz * stop; body.x += o.nx * back; body.z += o.nz * back;
   }
 
   function driveStep(dt) {
-    const h = car.handling, gas = key('KeyW', 'ArrowUp'), back = key('KeyS', 'ArrowDown'), hand = key('Space'), steerInput = key('KeyA', 'ArrowLeft') - key('KeyD', 'ArrowRight');
+    if (car.dead || car.tip) { slide(car, dt); car.steer *= Math.exp(-4 * dt); car.braking = false; return; }
+    car.daze = Math.max(0, car.daze - dt); car.shock *= Math.exp(-7 * dt); const hold = 1 - smooth(0, .5, car.daze); // 0: thrown off line, the driver can do little
+    const h = car.handling, gas = key('KeyW', 'ArrowUp'), back = key('KeyS', 'ArrowDown'), hand = key('Space'), steerInput = ctx.touchSteer || key('KeyA', 'ArrowLeft') - key('KeyD', 'ArrowRight');
     let fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), v = car.vx * fx + car.vz * fz, side = car.vx * fz - car.vz * fx; // side > 0 is a slide to the left
-    const before = v, lock = h.steer / (1 + (Math.abs(v) / 9) ** 1.7); car.steer += (steerInput * lock - car.steer) * ease(steerInput ? 7 : 11, dt);
+    const before = v, lock = h.steer * (.3 + .7 * hold) / (1 + (Math.abs(v) / 9) ** 1.7); car.steer += (steerInput * lock - car.steer) * ease(steerInput ? 7 : 11, dt);
     let push = 0;
     if (gas) push = v < -.3 ? h.brake : h.push * Math.max(0, 1 - (Math.max(0, v) / h.top) ** 1.7);
     if (back) push = v > .4 ? -h.brake : -h.push * .7 * Math.max(0, 1 - Math.max(0, -v) / h.reverse);
@@ -320,13 +395,13 @@ export function build(ctx) {
     const resist = (gas || back ? .05 : .5 + Math.abs(v) * .045) + hand * 5.5; v -= Math.sign(v) * Math.min(Math.abs(v), resist * dt);
     // Bicycle model, limited by tyre grip. The handbrake frees the back of the car.
     const gripNow = hand ? h.grip * .42 : h.grip, most = (h.grip * (hand ? 1.75 : 1.25)) / Math.max(2, Math.abs(v)), yawRate = clamp(v / car.base * Math.tan(car.steer) * (hand && Math.abs(v) > 4 ? 1.55 : 1), -most, most);
-    car.yaw += yawRate * dt; const vx = fx * v + fz * side, vz = fz * v - fx * side;
+    car.yaw += (yawRate + car.yawRate) * dt; car.yawRate *= Math.exp(-(classOf(car.kind).spinEase + 5 * hold) * dt); const vx = fx * v + fz * side, vz = fz * v - fx * side;
     fx = Math.sin(car.yaw); fz = Math.cos(car.yaw); v = vx * fx + vz * fz; side = vx * fz - vz * fx;
-    const settle = Math.min(Math.abs(side) * (hand ? 2 : 11), gripNow * 1.35) * dt; side -= Math.sign(side) * Math.min(Math.abs(side), settle);
+    const settle = Math.min(Math.abs(side) * (hand ? 2 : 11), gripNow * 1.35) * (.3 + .7 * hold) * dt; side -= Math.sign(side) * Math.min(Math.abs(side), settle);
     car.slip = Math.abs(side); car.vx = fx * v + fz * side; car.vz = fz * v - fx * side;
     const ax = car.x, az = car.z; car.x += car.vx * dt; car.z += car.vz * dt;
-    contain(car, dt); const left = collide(car, car.probes, car.radius, { isCar: true });
-    trapped = left > .12 ? trapped + dt : 0; if (left > .12) { car.vx *= .5; car.vz *= .5; if (left < .6) { car.x = ax; car.z = az; } }
+    contain(car, dt); const left = touch(car, dt); if (!player.inCar) return;
+    trapped = left > .12 ? trapped + dt : 0; if (left > .12) { if (trapped > .1) { car.vx *= .5; car.vz *= .5; } if (left < .6) { car.x = ax; car.z = az; } }
     if (trapped > .8) { unstuck++; trapped = 0; toLane(); return; }
     car.speed = car.vx * Math.sin(car.yaw) + car.vz * Math.cos(car.yaw); car.spin += car.speed * dt;
     const along = clamp((car.speed - before) / dt, -14, 9), across = clamp(car.speed * yawRate, -12, 12);
@@ -337,10 +412,11 @@ export function build(ctx) {
   }
 
   function walkStep(dt) {
+    if (foot.down) return fallStep(dt);
     const ahead = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown'), left = key('KeyA', 'ArrowLeft') - key('KeyD', 'ArrowRight'), moving = ahead || left, pace = moving ? key('ShiftLeft', 'ShiftRight') ? 5.4 : 1.75 : 0;
     if (moving) { const want = view.yaw + Math.atan2(left, ahead); foot.yaw = turn(foot.yaw + turn(want - foot.yaw) * ease(9, dt)); }
     const k = ease(moving ? 8 : 12, dt); foot.vx += (Math.sin(foot.yaw) * pace - foot.vx) * k; foot.vz += (Math.cos(foot.yaw) * pace - foot.vz) * k;
-    const ax = foot.x, az = foot.z; foot.x += foot.vx * dt; foot.z += foot.vz * dt; contain(foot, dt); const over = collide(foot, [0], .28, { isCar: false });
+    const ax = foot.x, az = foot.z; foot.x += foot.vx * dt; foot.z += foot.vz * dt; contain(foot, dt); const over = pushOut(foot, .28);
     if (over > .1) { trapped += dt; if (trapped > .8) { unstuck++; trapped = 0; toLane(); return; } } else trapped = 0;
     foot.speed = Math.min(Math.hypot(foot.vx, foot.vz), Math.hypot(foot.x - ax, foot.z - az) / dt);
   }
@@ -348,7 +424,7 @@ export function build(ctx) {
   function simulate(dt) {
     const me = player.inCar ? car : foot, n = Math.max(1, Math.ceil(Math.hypot(me.vx, me.vz) * dt / MAX_STEP)), h = dt / n;
     for (let i = 0; i < n; i++) player.inCar ? driveStep(h) : walkStep(h);
-    if (![car.x, car.z, car.yaw, car.vx, car.vz, foot.x, foot.z].every(Number.isFinite)) { unstuck++; toLane(); }
+    if (![car.x, car.z, car.yaw, car.vx, car.vz, foot.x, foot.z, car.yawRate].every(Number.isFinite)) { unstuck++; for (const k of ['x', 'z', 'yaw', 'vx', 'vz']) for (const b of [car, foot]) if (!Number.isFinite(b[k])) b[k] = 0; toLane(); }
   }
 
   // Puts the player in the car, in a lane, at the nearest free spot.
@@ -369,23 +445,23 @@ export function build(ctx) {
   }
   function seat() {
     const i = parked.indexOf(car); if (i >= 0) { parked.splice(i, 1); setRider(car, true); }
-    player.inCar = true; person.group.visible = false; trapped = 0; view.yaw = car.yaw; view.lookYaw = view.lookPitch = 0;
+    player.inCar = true; person.group.visible = false; trapped = 0; view.yaw = car.yaw; view.lookYaw = view.lookPitch = 0; foot.down = null; rise(); mend(car);
   }
 
   // ---- getting in and out
-  function freeSpot(x, z) { let ok = true; const no = () => { ok = false; }; world.statics(x, z, .3, no, true); for (const b of obstacles({ x, z })) boxHit(b, x, z, .3, no); return ok; }
+  function freeSpot(x, z) { let ok = true; const no = () => { ok = false; }; world.statics(x, z, .3, no, true); for (const { t } of around({ x, z, length: .6, width: .6 })) boxHit(t, x, z, .3, no); return ok; }
   function leaveCar() {
     if (Math.abs(car.speed) > 3) return;
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), gap = car.width / 2 + .5;
     // Right-hand drive: try the driver's door first, then the kerb side, then behind and in front.
     const spots = [[-gap, .3], [gap, .3], [0, -car.length / 2 - .6], [0, car.length / 2 + .6]].map(([l, a]) => [car.x + fz * l + fx * a, car.z - fx * l + fz * a]), spot = spots.find(p => freeSpot(...p)) || spots[0];
     Object.assign(foot, { x: spot[0], z: spot[1], yaw: car.yaw, vx: 0, vz: 0, speed: 0 }); Object.assign(car, { vx: 0, vz: 0, speed: 0, steer: 0, throttle: 0, braking: false }); car.setBrake(false);
-    setRider(car, false); parked.push(car); player.inCar = false; person.group.visible = true; view.yaw = car.yaw; view.lookYaw = view.lookPitch = 0;
+    car.loose = !!car.tip && !car.tip.done; setRider(car, false); parked.push(car); player.inCar = false; person.group.visible = true; view.yaw = car.yaw; view.lookYaw = view.lookPitch = 0;
   }
   function edgeDistance(b) { const dx = foot.x - b.x, dz = foot.z - b.z, fx = Math.sin(b.yaw), fz = Math.cos(b.yaw); return Math.hypot(Math.max(0, Math.abs(dx * fx + dz * fz) - b.length / 2), Math.max(0, Math.abs(dx * fz - dz * fx) - b.width / 2)); }
   function findVehicle() {
     let best = null, near = 1.8;
-    for (const b of [...parked, ...(ctx.traffic || [])]) { if (b.taken || Math.abs(b.speed || 0) > .6 || !(parked.includes(b) || kindOf(b))) continue; const d = edgeDistance(b) - (b === car ? .3 : 0); if (d < near) { near = d; best = b; } }
+    for (const b of [...parked, ...(ctx.traffic || [])]) { if (b.taken || b.fallen || b.wrecked || Math.abs(b.speed || 0) > .6 || !(parked.includes(b) || kindOf(b))) continue; const d = edgeDistance(b) - (b === car ? .3 : 0); if (d < near) { near = d; best = b; } }
     return best;
   }
   const kindOf = t => HANDLING[t.kind] ? t.kind : null;
@@ -396,45 +472,46 @@ export function build(ctx) {
   }
   function enterVehicle(b) {
     const i = parked.indexOf(b);
-    if (i >= 0) { parked.splice(i, 1); car = b; setRider(car, true); }
+    if (i >= 0) { parked.splice(i, 1); car = mend(b); setRider(car, true); }
     else { // borrowed from the traffic: the original disappears and the player drives a copy
-      car = makeCar(b.kind, { color: b.color, seed: b.seed ?? 1, rider: true }, b.x, b.z, b.yaw);
+      car = makeCar(b.kind, { color: b.color, seed: b.seed ?? 1, plate: b.plate, rider: true }, b.x, b.z, b.yaw);
       if (b.parked) {
         b.taken = true; if (b.draw) b.draw = [];
         const own = ctx.colliders.findIndex(c => c.pts && Math.hypot(c.pts.reduce((n, p) => n + p[0], 0) / c.pts.length - b.x, c.pts.reduce((n, p) => n + p[1], 0) / c.pts.length - b.z) < .05); if (own >= 0) ctx.colliders.splice(own, 1);
       } else { b.active = false; b.retry = 12; const at = ctx.traffic.indexOf(b); if (at >= 0) ctx.traffic.splice(at, 1); }
       world.refresh(); let boxedIn = false; world.statics(b.x, b.z, car.radius, () => { boxedIn = true; });
-      if (boxedIn) { const q = locate(b.x, b.z), side = Math.sign(q.u), f = frame(q.s), u = side * 5.9; Object.assign(car, { x: f.x + f.nx * u, z: f.z + f.nz * u, yaw: f.yaw + (side > 0 ? Math.PI : 0) }); } // rolled out of a tight row
+      if (boxedIn) { const stop = nearestStop(b.x, b.z); if (stop.road !== 'route') toRoad(stop.road, stop.d, -stop.road.lane); else { const q = locate(b.x, b.z), side = Math.sign(q.u), f = frame(q.s), u = side * 5.9; Object.assign(car, { x: f.x + f.nx * u, z: f.z + f.nz * u, yaw: f.yaw + (side > 0 ? Math.PI : 0) }); } } // rolled out of a tight row
     }
     player.inCar = true; trapped = 0; person.group.visible = false; view.yaw = car.yaw; view.lookYaw = view.lookPitch = 0;
-    while (parked.length > 6) scene.remove(parked.shift().rig);
+    trim();
   }
+  function trim() { while (parked.length > 6) scene.remove(parked.shift().rig); }
 
   // ---- camera
-  const view = { yaw: car.yaw, lookYaw: 0, lookPitch: 0, sinceDrag: 9, reach: 5.6, fov: camera.fov, intro: 1, x: 0, y: 0, z: 0 };
+  const view = { yaw: car.yaw, lookYaw: 0, lookPitch: 0, sinceDrag: 9, reach: 5.6, fov: camera.fov, intro: 1, shake: 0, low: 0 };
   function clearReach(tx, tz, dx, dz, length) {
     let best = length;
     for (const w of world.cameraWalls) { if ((w.x - tx) ** 2 + (w.z - tz) ** 2 > (w.reach + length + 1) ** 2) continue; const t = segmentHit(w.pts, tx, tz, tx + dx * (length + .5), tz + dz * (length + .5)); if (t < 1) best = Math.min(best, t * (length + .5) - .5); }
     return Math.max(.5, best);
   }
   function aimCamera(dt) {
-    if (ctx.testCamera) return;
+    if (ctx.testCamera) return; view.shake *= Math.exp(-4.5 * dt); view.low += ((foot.down ? 1 : 0) - view.low) * ease(5, dt);
     view.sinceDrag += dt; const v = Math.abs(car.speed); let wantFov = 60, tx, ty, tz, yaw, pitch, reach, shoulder = 0;
     if (player.inCar) {
       // Follow the way the car travels a little, so slides show the side of the car.
       const travel = car.speed > 5 ? turn(Math.atan2(car.vx, car.vz) - car.yaw) * .35 : 0; view.yaw = turn(view.yaw + turn(car.yaw + travel - view.yaw) * ease(3.2 + v * .1, dt));
       if (view.sinceDrag > 1.6) { const k = ease(v > 2 ? 2.4 : .6, dt); view.lookYaw -= view.lookYaw * k; view.lookPitch -= view.lookPitch * k; }
       wantFov = 61 + smooth(6, 31, v) * 10;
-      if (cameraMode === 1 && started) {
+      if (cameraMode === 1 && started && !car.tip) {
         const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), bike = car.handling.tilt < 0, flatNose = /bus|auto|truck/.test(car.kind), forward = bike ? .34 : flatNose ? car.length / 2 + .08 : car.length * .16, up = car.y + (bike ? 1.52 : car.height * (flatNose ? .7 : .84)); setFov(wantFov, dt);
         camera.position.set(car.x + fx * forward, up, car.z + fz * forward); const a = car.yaw + view.lookYaw, p = -.045 - car.pitch * .5 + view.lookPitch;
-        camera.lookAt(car.x + fx * forward + Math.sin(a) * Math.cos(p), up + Math.sin(p), car.z + fz * forward + Math.cos(a) * Math.cos(p)); camera.rotateZ(-car.roll * .4); view.intro = 0; return;
+        camera.lookAt(car.x + fx * forward + Math.sin(a) * Math.cos(p), up + Math.sin(p), car.z + fz * forward + Math.cos(a) * Math.cos(p)); camera.rotateZ(-car.roll * .4); view.intro = 0; jolt(); return;
       }
       tx = car.x; tz = car.z; ty = car.y + Math.max(1.15, car.height * .8); yaw = view.yaw + view.lookYaw; pitch = .2 + view.lookPitch; reach = 1.7 + car.length * .95 + v * .035;
     } else {
       // On foot the view turns slowly towards the walking direction.
       if (foot.speed > .5 && view.sinceDrag > 1.2) { const d = turn(foot.yaw - view.yaw); if (Math.abs(d) < 2.4) view.yaw = turn(view.yaw + d * ease(.9, dt)); }
-      tx = foot.x; tz = foot.z; ty = foot.y + 1.5; yaw = view.yaw; pitch = .1 + view.lookPitch; reach = 2.7; shoulder = .42; wantFov = 60 + smooth(2, 5, foot.speed) * 4;
+      tx = foot.x; tz = foot.z; ty = foot.y + 1.5 - view.low * .5; yaw = view.yaw; pitch = .1 + view.low * .16 + view.lookPitch; reach = 2.7 + view.low * 2.4; shoulder = .42 * (1 - view.low); wantFov = 60 + smooth(2, 5, foot.speed) * 4;
     }
     const dx = -Math.sin(yaw), dz = -Math.cos(yaw); // from the target back to the camera
     if (shoulder) { const side = clearReach(tx, tz, dz, -dx, shoulder + .2) - .2; tx += dz * Math.max(0, side); tz -= dx * Math.max(0, side); }
@@ -447,29 +524,40 @@ export function build(ctx) {
       const k = smooth(0, 1, view.intro), f = Math.sin(car.yaw), g = Math.cos(car.yaw), put = (a, b) => a + (b - a) * k; // left of the car is (g, -f)
       x = put(x, car.x - f * 6.4 + g * .7); y = put(y, car.y + 1.35); z = put(z, car.z - g * 6.4 - f * .7); ax = put(ax, car.x + f * 6 + g * 2.3); ay = put(ay, car.y + 1.75); az = put(az, car.z + g * 6 - f * 2.3); wantFov = put(wantFov, 52);
     }
-    setFov(wantFov, dt); camera.position.set(x, y, z); camera.lookAt(ax, ay, az);
+    setFov(wantFov, dt); camera.position.set(x, y, z); camera.lookAt(ax, ay, az); jolt();
   }
+  function jolt() { const k = view.shake; if (k < .01) return; camera.position.x += Math.sin(time * 61) * .16 * k; camera.position.y += Math.sin(time * 73 + 1) * .13 * k; camera.rotateZ(Math.sin(time * 47) * .022 * k); }
   function setFov(want, dt) { view.fov += (want - view.fov) * ease(3, dt); if (Math.abs(camera.fov - view.fov) > .01) { camera.fov = view.fov; camera.updateProjectionMatrix(); } }
 
   // ---- place the meshes
   function poseCar(c, dt) {
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), a = c.length * .32, w = c.width * .42, at = (l, f) => { const x = c.x + fz * l + fx * f, z = c.z - fx * l + fz * f; return groundAt(x, z); };
-    const fl = at(w, a), fr = at(-w, a), bl = at(w, -a), br = at(-w, -a), k = ease(16, dt);
+    const fl = at(w, a), fr = at(-w, a), bl = at(w, -a), br = at(-w, -a), k = ease(16, dt), front = (fl + fr) / 2, step = c.frontY === null ? 0 : front - c.frontY; c.frontY = front;
+    // The front wheels run up or down a kerb within one frame.
+    if (c === car && player.inCar && !c.tip && Math.abs(step) > .07 && Math.abs(step) < .45 && Math.abs(c.speed) > 1.5 && dt < .06) { const v = Math.abs(c.speed); c.pitchV -= Math.sign(step) * clamp(v * .09, .2, 1); shake(clamp(v * .018, .04, .25)); if (thumpWait <= 0) { sound.thump(v * .35); thumpWait = .2; } if (step > 0 && !c.over) { const less = 1 - clamp(step * .55, 0, .14); c.vx *= less; c.vz *= less; } }
+    const roll = c.tip?.angle || 0, wide = c.width / 2 * (specOf(c.kind).fall ? .55 : 1), sn = Math.sin(roll), cs = Math.cos(roll), lift = roll ? -Math.min(-Math.abs(sn) * wide, -Math.abs(sn) * wide + cs * c.height) : 0, shift = sn * c.height / 2;
     c.y += ((fl + fr + bl + br) / 4 - c.y) * k; c.tiltX += (Math.atan2(bl + br - fl - fr, 4 * a) - c.tiltX) * k; c.tiltZ += (Math.atan2(fl + bl - fr - br, 4 * w) - c.tiltZ) * k;
-    c.rig.position.set(c.x, c.y, c.z); c.rig.rotation.set(c.tiltX, c.yaw, c.tiltZ + (c.handling.tilt < 0 ? c.roll : 0));
+    c.rig.position.set(c.x + fz * shift, c.y + lift, c.z - fx * shift); c.rig.rotation.set(c.tiltX, c.yaw, c.tiltZ + roll + (c.handling.tilt < 0 ? c.roll : 0));
     c.sprung.rotation.set(c.pitch, 0, c.handling.tilt < 0 ? 0 : c.roll); c.setBrake(!!c.braking);
     for (const wheel of c.wheels) { wheel.mesh.rotation.x = (c.spin / wheel.radius) % (Math.PI * 2); wheel.mesh.rotation.y = wheel.steer ? c.steer : 0; }
   }
+  const mode = () => !player.inCar ? foot.down ? 'thrown' : 'foot' : car.tip ? 'flip' : car.dead ? 'wreck' : car.daze > 0 ? 'spin' : 'drive';
   function publish() {
     const me = player.inCar ? car : foot, q = locate(me.x, me.z);
-    Object.assign(player, { place: ctx.roads.reduce((found, b) => found || b.place(me.x, me.z), null), x: me.x, z: me.z, yaw: turn(me.yaw), speed: me.speed, s: q.s, u: q.u, horn: started && !paused && !!key('KeyH') && player.inCar, length: player.inCar ? car.length : .5, width: player.inCar ? car.width : .5 });
+    Object.assign(player, { state: mode(), kind: player.inCar ? car.kind : null, vx: me.vx, vz: me.vz, place: ctx.roads.reduce((found, b) => found || b.place(me.x, me.z), null), x: me.x, z: me.z, yaw: turn(me.yaw), speed: me.speed, s: q.s, u: q.u, horn: started && !paused && !!key('KeyH') && player.inCar, length: player.inCar ? car.length : .5, width: player.inCar ? car.width : .5 });
     return q;
   }
   function advance(dt) {
     world.refresh(); thumpWait -= dt; crash.update(dt, player.inCar ? car : null);
-    if (started) simulate(dt); const q = publish();
-    poseCar(car, dt);
-    if (!player.inCar) { foot.y += (groundAt(foot.x, foot.z) - foot.y) * ease(14, dt); person.group.position.set(foot.x, foot.y, foot.z); person.group.rotation.y = foot.yaw; if (person.animate(dt, foot.speed)) sound.step(); candidate = findVehicle(); } else candidate = null;
+    if (started && !waiting) { simulate(dt); moveLeft(dt); } const q = publish(); if (!car.loose) poseCar(car, dt);
+    // Nobody stays stuck: the way back is offered after two seconds and again later.
+    if (player.inCar && (car.dead || car.tip)) { const was = car.downFor; car.downFor += dt; if (Math.floor((was - 2) / 7) !== Math.floor((car.downFor - 2) / 7)) ctx.notice?.(ctx.touching ? 'Tap the lane button to get back on the road' : 'Press R to get back on the road', { time: 5 }); }
+    if (!player.inCar) {
+      const d = foot.down; foot.y += (groundAt(foot.x, foot.z) - foot.y) * ease(14, dt); person.group.rotation.y = foot.yaw; candidate = d ? null : findVehicle();
+      if (d) { // turns about the hips
+        const k = Math.min(1, d.stand), hip = d.h + .17 + .75 * Math.abs(Math.cos(d.a)), out = .92 * Math.sin(d.a); person.group.rotation.x = d.a; person.group.position.set(foot.x - Math.sin(foot.yaw) * out, foot.y + hip - .92 * Math.cos(d.a), foot.z - Math.cos(foot.yaw) * out); person.tumble(d.t, 1 - smooth(0, 1, k), d.air);
+      } else { person.group.position.set(foot.x, foot.y, foot.z); if (person.animate(dt, foot.speed)) sound.step(); }
+    } else candidate = null;
     sound.update(car, player.inCar, car.throttle, car.slip, player.horn);
   }
 
@@ -480,7 +568,7 @@ export function build(ctx) {
     if (hud.atlas.isOpen) { if (code === 'Escape' || code === 'KeyM') setMap(false); return; }
     if (code === 'Escape') return setPaused(!paused);
     if (paused || held.has(code)) return; held.add(code);
-    if (code === 'KeyE') { if (player.inCar) leaveCar(); else { const b = findVehicle(); if (b) enterVehicle(b); } }
+    if (code === 'KeyE') { if (player.inCar) leaveCar(); else if (!foot.down) { const b = findVehicle(); if (b) enterVehicle(b); } }
     if (code === 'KeyR') toLane(); if (code === 'KeyC' && player.inCar) cameraMode = 1 - cameraMode; if (code === 'KeyM') return setMap(true); if (code === 'KeyT') ctx.effects?.nextTime(); if (code === 'KeyV') ctx.effects?.toggleRain(); if (code === 'KeyN') ctx.effects?.toggleLights();
   }
   const release = code => held.delete(code);
@@ -494,11 +582,14 @@ export function build(ctx) {
     let far = 1e18, hit = null; for (const p of stops) { const l = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (l < far) { far = l; hit = p; } }
     const [px, pz, road, d] = hit, name = road === 'route' ? placeAt(d) : road.name === 'branch' ? 'B S Road' : road.place(px, pz)?.[0] || road.title || 'Road'; return { x: px, z: pz, road, d, name, far: Math.sqrt(far) };
   }
+  // Land that is still on its way: the car is held until it lies there.
+  function settleAt(x, z) { if (ctx.ready?.(x, z)) return; const p = ctx.ensure?.(x, z); if (!p?.then) return; const mine = ++trip; waiting = mine; const done = () => { if (waiting !== mine) return; waiting = 0; world.refresh(); car.y = groundAt(car.x, car.z); car.frontY = null; }; p.then(done, done); }
+  let trip = 0;
   // Puts the car on a road, facing away from a dead end close ahead.
   function travel(road, d) {
     const free = p => !(ctx.traffic || []).some(t => !t.taken && Math.hypot(t.x - p.x, t.z - p.z) < (t.length + car.length) / 2 + 2);
     if (road === 'route') { const u = d > spine.length - 40 ? LANE : -LANE; toLane([0, 8, -8, 16, -16, 24, -24].map(o => clamp(d + o, FIRST, spine.length + END_MARGIN - 4)).find(s => free(spot(s, u))) ?? d, u); } else toRoad(road, d, d > road.limit - 60 ? road.lane : -road.lane);
-    car.y = groundAt(car.x, car.z); before = false; setMap(false); if (!started) begin(); else if (paused) setPaused(false); hud.setPaused(false); publish(); view.intro = 0; aimCamera(.016);
+    car.y = groundAt(car.x, car.z); settleAt(car.x, car.z); before = false; setMap(false); if (!started) begin(); else if (paused) setPaused(false); hud.setPaused(false); publish(); view.intro = 0; aimCamera(.016);
   }
   function setPaused(on) { if (!started || paused === on) return; paused = on; held.clear(); hud.setPaused(on); sound.quiet(on); }
   function begin() { if (started) return; started = true; hud.setStarted(true); }
@@ -529,8 +620,9 @@ export function build(ctx) {
 
   // Hooks for automated tests. main.mjs sets window.__mg after the first build, so attach once it exists.
   const drive = {
+    get car() { return car; }, get foot() { return foot; },
     get running() { return started && !paused; },
-    state: () => ({ ...player, kmh: Math.abs(player.speed) * 3.6, place: player.place?.[0] || placeAt(player.s), started, paused, bumps, unstuck, kind: car.kind, slip: car.slip, pitch: car.pitch, roll: car.roll, steer: car.steer, braking: !!car.braking, canEnter: !!candidate, dents: crash.record(car)?.list.length || 0, dentDepth: crash.record(car)?.sum || 0, cameraMode, camera: camera.position.toArray(), fov: camera.fov, footY: foot.y, carY: car.y, time }),
+    state: () => ({ ...player, kmh: Math.abs(player.speed) * 3.6, place: player.place?.[0] || placeAt(player.s), started, paused, bumps, unstuck, kind: car.kind, slip: car.slip, yawRate: car.yawRate, waiting: !!waiting, pitch: car.pitch, roll: car.roll, steer: car.steer, braking: !!car.braking, canEnter: !!candidate, dents: crash.record(car)?.list.length || 0, dentDepth: crash.record(car)?.sum || 0, cameraMode, camera: camera.position.toArray(), fov: camera.fov, footY: foot.y, carY: car.y, time }),
     teleport(s, u) { toLane(s, u); publish(); },
     teleportOss(name, d, u) { toRoad([...ctx.oss.flatMap(q => q.roads), ...ctx.town].find(r => r.name === name), d, u); publish(); },
     teleportBranch(d, u) { toRoad(ctx.branch, d, u); publish(); },

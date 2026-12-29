@@ -42,7 +42,7 @@ function bent(from, U, paint) {
 
 export function createCrash(ctx) {
   const bits = buildBits(ctx.scene, (x, z) => 0.02 + (ctx.groundAt?.(x, z) || 0), true), shells = new WeakMap(), at = new THREE.Vector3(), vel = new THREE.Vector3();
-  let wait = 0, shout = 0, ready = false;
+  let wait = 0, shout = 0, smoke = 0, ready = false;
   // car: { group, kind, length, x, z, yaw, options? }. The near model is the first LOD level; its first mesh is the painted body.
   function shell(car) {
     if (shells.has(car.group)) return shells.get(car.group);
@@ -76,7 +76,9 @@ export function createCrash(ctx) {
     record(car) { return shells.get(car.group)?.D || null; },
     update(dt, car) {
       if (!ready && car) { ready = true; prepare(car); }
-      wait -= dt; shout -= dt; bits.update(dt); const s = car && shells.get(car.group); if (!s || !s.D.list.length || !s.lamp) return;
+      wait -= dt; shout -= dt; bits.update(dt);
+      if (car?.dead && (smoke -= dt) < 0) { smoke = .28; const f = car.length * .4; at.set(car.x + Math.sin(car.yaw) * f, (car.y || 0) + car.height * .55, car.z + Math.cos(car.yaw) * f); bits.puff(at, { color: '#8d8f92', size: .8, up: 1.1, life: 1.8, a: .35 }); } // steam from a dead engine
+      const s = car && shells.get(car.group); if (!s || !s.D.list.length || !s.lamp) return;
       // Brake lights swap materials, so the bent copy follows whichever one is on.
       const m = s.lamp.material; if (!m.userData.bentLamp) { if (!s.lamps.has(m)) { const q = bent(m, s.U, false); q.userData = { bentLamp: true }; s.lamps.set(m, q); } s.lamp.material = s.lamps.get(m); }
     },

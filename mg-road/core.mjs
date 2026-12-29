@@ -6,6 +6,7 @@ import { createYey } from './yey.mjs';
 import { createTown } from './town.mjs';
 import { createMore } from './more.mjs';
 import { FX, glowing } from './fx.mjs';
+import { picture } from './fetch.mjs';
 
 export { THREE };
 export const CHUNK = 80;
@@ -178,8 +179,7 @@ export function canvasTexture(w, h, draw, { repeat = false, srgb = true } = {}) 
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
-const loader = new THREE.TextureLoader(), cache = new Map();
-export function photo(name) { const url = new URL('../textures/' + name, import.meta.url).href; if (!cache.has(url)) { const t = loader.load(url); t.anisotropy = 8; if (!/normal/.test(name)) t.colorSpace = THREE.SRGBColorSpace; cache.set(url, t); } return cache.get(url); }
+export const photo = name => picture(new URL('../textures/' + name, import.meta.url), /normal/.test(name) ? { srgb: false, plain: 'relief' } : { plain: /tile/.test(name) ? 'tile' : 'tar' });
 
 // Night light for a sheet that holds many pictures. spots: [u0, v0, u1, v1, strength 0..1, flood]; flood is light from lamps along the top edge.
 export function litSheet(material, spots, W = 512, H = 512) {

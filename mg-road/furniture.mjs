@@ -110,7 +110,8 @@ const SWATCHES = {
 // [roughness, metalness] of each bare swatch. Printed panels use the default.
 const FINISH = { paint: [.62, .12], steel: [.5, .45], rust: [.92, .15], concrete: [.95, 0], wood: [.88, 0], sheet: [.5, .4], cloth: [.95, 0], bills: [.9, 0] };
 
-const loadImage = name => new Promise(done => { const i = new Image(); i.onload = () => done(i); i.onerror = () => done(null); i.src = new URL('../textures/mg-road/' + name, import.meta.url).href; });
+import { image as fetchImage } from './fetch.mjs';
+const loadImage = name => fetchImage(new URL('../textures/mg-road/' + name, import.meta.url));
 
 async function createAtlas() {
   const photos = await Promise.all(['pole-damro-v.jpg', 'pole-damro-sale.jpg', 'pole-damro-blue.jpg'].map(loadImage));

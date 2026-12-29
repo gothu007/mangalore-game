@@ -9,6 +9,7 @@ export const PATH = 1.6; // width of a footpath
 const BANK = [30, 54];   // where a road climbs to the baked land, the ground is level with it this far out and is back on the plain at the second distance
 
 // via: points that replace the mapped ones between its first and last, where a wall of the imported land stands in the mapped line. stop: where the traffic turns, before a stretch that is too narrow for two lanes. ends: the road is over at the last of these points.
+// Bejai New Road goes on as L C Pai Road, which is an imported set of its own (oss.mjs), so only its beginning is a town street.
 // half: metres from the middle to the kerb. base: where the pieces of this road are filed. places: name from a world position on.
 const ROADS = {
   manna: { base: 24000, half: 4.6, dual: [-700, -35], title: 'Mannagudda', stop: [146, 1216], via: [[144.4, 1216], [151, 1215.5], [157.6, 1215.3], [164.3, 1215.2], [170.9, 1214.8], [177.6, 1213.6]], places: [[-567, -860, 'Mannagudda Road', 'ಮಣ್ಣಗುಡ್ಡ ರಸ್ತೆ'], [-640, -500, 'Urwa', 'ಉರ್ವ'], [-690, -280, 'Mannagudda', 'ಮಣ್ಣಗುಡ್ಡ'], [-735, 310, 'Mannagudda Road', 'ಮಣ್ಣಗುಡ್ಡ ರಸ್ತೆ'], [-700, 650, 'Alake', 'ಅಳಕೆ'], [-600, 985, 'New Chitra', 'ನ್ಯೂ ಚಿತ್ರಾ'], [-300, 1225, 'Car Street', 'ರಥಬೀದಿ'], [70, 1217, 'Ganapathi High School Road', 'ಗಣಪತಿ ಹೈಸ್ಕೂಲ್ ರಸ್ತೆ']], count: 4 },
@@ -19,8 +20,8 @@ const ROADS = {
   mannacross: { base: 31040, half: 3.4, title: 'Mannagudda Cross Road', places: [[-429, -404, 'Mannagudda Cross Road', 'ಮಣ್ಣಗುಡ್ಡ ಅಡ್ಡರಸ್ತೆ']] },
   kudmul: { base: 31840, half: 3.8, title: 'Kudmul Road', via: [[-56.4, 697.3], [-63.3, 697.7], [-70.2, 697.9], [-77.7, 698.2], [-85.2, 699]], places: [[-20, 706, 'Kudmul Road', 'ಕುದ್ಮಲ್ ರಸ್ತೆ']] },
   jail: { base: 32800, half: 3.6, title: 'Jail Road', stop: [694, 467], ends: true, via: [[702.3, 480.7], [707, 486.5], [711, 490], [715, 493.5], [719, 497], [722.5, 501], [724.3, 506], [725.6, 511.5], [726.3, 516.5], [726.2, 520.8], [727.8, 523.6], [731, 525.7], [734.6, 529.4], [736.8, 534], [740.6, 537], [746, 535.8], [752, 533]], places: [[136, 324, 'Jail Road', 'ಜೈಲ್ ರಸ್ತೆ']] },
-  bejainew: { base: 33920, half: 3.5, title: 'Bejai New Road', places: [[468, 282, 'Bejai New Road', 'ಬಿಜೈ ಹೊಸ ರಸ್ತೆ'], [617, -205, 'Bejai', 'ಬಿಜೈ']] },
-  kodialbail: { base: 35200, half: 3.6, title: 'L C Pai Road', places: [[30, 94, 'L C Pai Road', 'ಎಲ್.ಸಿ. ಪೈ ರಸ್ತೆ']] },
+  bejainew: { base: 33920, half: 3.5, title: 'Jail Road', ends: true, via: [[535.7, 157.1], [536.8, 153], [537.6, 144]], places: [[468, 282, 'Jail Road', 'ಜೈಲ್ ರಸ್ತೆ']] },
+  kodialbail: { base: 35200, half: 3.6, title: 'L C Pai Road', via: [[538, -81.6], [546, -78], [554, -73], [561, -69], [567, -66.6], [573.3, -65.3], [580.9, -63.5], [589.1, -61.6], [596.3, -60], [604.3, -58.2], [610.3, -56.5]], ends: true, places: [[30, 94, 'L C Pai Road', 'ಎಲ್.ಸಿ. ಪೈ ರಸ್ತೆ'], [440, -79, 'Kodialguttu Road', 'ಕೊಡಿಯಾಲ್‌ಗುತ್ತು ರಸ್ತೆ']] },
 };
 
 // Nearest point of a line with half-metre points, looked for in two steps.

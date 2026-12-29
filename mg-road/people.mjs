@@ -149,7 +149,7 @@ const U0 = 8.98, DU = .15, NU = 7, DS = .5; // |u| 8.98 to 9.88
 class Paths {
   constructor(ctx) {
     this.ctx = ctx; this.count = Math.ceil(ctx.spine.length / DS) + 1; this.blocked = { '-1': new Uint8Array(this.count * NU), 1: new Uint8Array(this.count * NU) }; this.shelters = [];
-    for (const c of ctx.colliders) {
+    for (const c of [...ctx.colliders, ...(ctx.standing || [])]) { // standing: parked vehicles
       const outline = c.pts || [[c.x, c.z]], q = outline.map(p => ctx.spine.locate(...p)), pad = .24 + (c.pts ? 0 : c.r || .15), side = Math.sign(q[0].u) || 1;
       const s0 = Math.min(...q.map(p => p.s)), s1 = Math.max(...q.map(p => p.s)), near = Math.min(...q.map(p => Math.abs(p.u))), far = Math.max(...q.map(p => Math.abs(p.u)));
       if (near - pad > U0 + NU * DU || far + pad < U0 || s1 - s0 > 400) continue;
@@ -220,8 +220,31 @@ export async function build(ctx) {
     for (const y of r.yards) for (let i = 0; i < 40; i++) { const a = random(), b = random(), x = (y[0][0] * (1 - a) + y[1][0] * a) * (1 - b) + (y[3][0] * (1 - a) + y[2][0] * a) * b, z = (y[0][1] * (1 - a) + y[1][1] * a) * (1 - b) + (y[3][1] * (1 - a) + y[2][1] * a) * b; if (i % 3 === 0 && r.locate(x, z).far > 11 && !ctx.colliders.some(c => c.pts ? closeTo(c.pts, x, z) : Math.hypot(c.x - x, c.z - z) < c.r + .4)) add(x, z, random() * 6.28, { y: r.level + .02 }); }
     for (const side of [-1, 1]) for (const [a, b] of r.ranges[side]) if (b - a > 14) for (let k = 0; k < Math.min(4, (b - a) / 45); k++) add(0, 0, 0, { road: r, stroll: [a + 1, b - 1], along: a + 1 + random() * (b - a - 2), lane: side * (9.15 + random() * .35), heading: random() < .5 ? -1 : 1, pose: 0 });
   }
+  // Riders who have fallen off get up and stand beside their two-wheeler. traffic.mjs asks for one.
+  const spare = Array.from({ length: 5 }, (_, i) => ({ ...people.filter(p => p.type === (i % 3 ? 'man' : 'churidar'))[i % 3], fixed: true, bus: true, friend: true, side: 0, mode: 'stand', active: false, until: 0, stride: 0, v: 0, pose: 0 })); fixed.push(...spare);
+  ctx.bystander = (x, z, yaw) => {
+    const p = spare.reduce((a, b) => a.until <= b.until ? a : b); let at = null;
+    for (const [side, along] of [[1, 0], [-1, 0], [0, 1.5], [0, -1.5]]) { const px = x + Math.cos(yaw) * side * 1.35 + Math.sin(yaw) * along, pz = z - Math.sin(yaw) * side * 1.35 + Math.cos(yaw) * along; let ok = !(ctx.traffic || []).some(t => !t.taken && Math.hypot(t.x - px, t.z - pz) < t.length / 2 + .3 && !(t.x === x && t.z === z)); ctx.land?.solid(px, pz, .3, () => { ok = false; }); if (ok) { at = [px, pz]; break; } }
+    if (!at) return null; p.until = clock + 70; p.phone = clock + 6; const face = Math.atan2(x - at[0], z - at[1]); return Object.assign(p, { active: true, x: at[0], z: at[1], y: ctx.groundAt?.(...at) || 0, yaw: face, face, pose: 0, watch: null });
+  };
   people.push(...fixed);
+  let clock = 0, seen = null;
+  // People close to a crash turn to look for a while; the nearest step back first.
+  function notice() {
+    const e = ctx.crashes?.[0]; if (!e || e === seen) return; seen = e;
+    for (const p of people) { if (!p.active || p.mode === 'cross') continue; const d = Math.hypot(p.x - e.x, p.z - e.z); if (d < 17 && random() < 1.25 - d / 22) p.watch = { x: e.x, z: e.z, from: clock + random() * .5, until: clock + 5 + random() * 7, back: d < 5.5 ? .9 : 0 }; }
+  }
+  const looks = p => { const w = p.watch; if (!w) return null; if (clock > w.until) { p.watch = null; return null; } return clock < w.from ? null : w; };
+  const turnTo = (p, yaw, dt) => { const a = yaw - p.yaw; p.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 7); };
   function stroll(p, dt) {
+    const w = looks(p);
+    if (w) {
+      turnTo(p, Math.atan2(w.x - p.x, w.z - p.z), dt); let v = 0;
+      if (w.back > 0 && !p.stroll) { const l = Math.hypot(p.x - w.x, p.z - w.z) || 1, x = p.x + (p.x - w.x) / l * dt * 1.1, z = p.z + (p.z - w.z) / l * dt * 1.1; let ok = true; ctx.land?.solid(x, z, .3, () => { ok = false; }); w.back -= dt; if (ok) { p.x = x; p.z = z; v = 1.1; } }
+      p.v = v; p.stride += ((v ? .25 : 0) - p.stride) * Math.min(1, dt * 7); if (v) p.phase = (p.phase + dt * 7) % 6.283185; return;
+    }
+    if (p.until !== undefined) { if (clock > p.phone) p.pose = 1; if (clock > p.until && Math.hypot(p.x - ctx.camera.position.x, p.z - ctx.camera.position.z) > 25 && !visible(p.x, p.z)) p.active = false; return; }
+    if (!p.stroll) { if (p.stride) p.stride = Math.max(0, p.stride - dt); turnTo(p, p.face, dt); }
     if (p.stroll) {
       const q = ctx.player, held = q && Math.hypot(q.x - p.x, q.z - p.z) < (q.inCar ? 3.4 : 1), want = held ? 0 : p.pace; p.v += (want - p.v) * Math.min(1, dt * 6); p.along += p.heading * p.v * dt; if (p.along > p.stroll[1]) p.heading = -1; if (p.along < p.stroll[0]) p.heading = 1;
       const on = p.road || road, f = on.frame(p.along), [x, z] = on.at(p.along, p.lane); p.x = x; p.z = z; p.yaw = f.yaw + (p.heading > 0 ? 0 : Math.PI); p.speed = p.v; const target = p.v < .08 ? 0 : clamp(.2 + p.v * .17, 0, .34); p.stride += (target - p.stride) * Math.min(1, dt * 7);
@@ -284,16 +307,19 @@ export async function build(ctx) {
     return false;
   }
 
-  function threat(p) { // the player, on foot or in a car: how close, and which way to step
-    const q = ctx.player; if (!q || !Number.isFinite(q.x)) return null; const dx = p.x - q.x, dz = p.z - q.z, d2 = dx * dx + dz * dz; if (d2 > 144) return null;
-    const fx = Math.sin(q.yaw || 0), fz = Math.cos(q.yaw || 0), v = q.speed || 0, along = dx * fx + dz * fz, across = dx * fz - dz * fx, hl = q.inCar ? 2.1 : .25, hw = q.inCar ? .9 : .25;
-    const gap = Math.hypot(Math.max(0, Math.abs(along) - hl), Math.max(0, Math.abs(across) - hw)), coming = q.inCar && Math.abs(v) > 2.5 && along * Math.sign(v) > 0 && along * Math.sign(v) < hl + Math.abs(v) * 1.1 && Math.abs(across) < hw + .9;
+  function threat(p) { // the player, on foot or in a car, and vehicles that slide after a crash
+    const d = danger(p, ctx.player); if (d) return d; for (const t of ctx.npc?.list || []) if (t.npc?.awake) { const e = danger(p, t); if (e) return e; } return null;
+  }
+  function danger(p, q) { // how close, and which way to step
+    if (!q || !Number.isFinite(q.x)) return null; const dx = p.x - q.x, dz = p.z - q.z, d2 = dx * dx + dz * dz; if (d2 > 144) return null;
+    const fx = Math.sin(q.yaw || 0), fz = Math.cos(q.yaw || 0), v = q.speed || 0, along = dx * fx + dz * fz, across = dx * fz - dz * fx, car = q.inCar ?? true, hl = car ? (q.length || 4.2) / 2 : .25, hw = car ? (q.width || 1.8) / 2 : .25;
+    const gap = Math.hypot(Math.max(0, Math.abs(along) - hl), Math.max(0, Math.abs(across) - hw)), coming = car && Math.abs(v) > 2.5 && along * Math.sign(v) > 0 && along * Math.sign(v) < hl + Math.abs(v) * 1.1 && Math.abs(across) < hw + .9;
     return gap < .75 || coming ? { gap, coming, dx, dz } : null;
   }
 
   function step(p, dt) {
     let f = spine.frame(p.s), speed = 0, du = 0, facing = p.yaw;
-    const danger = threat(p);
+    const danger = threat(p), w = danger || p.mode === 'cross' ? null : looks(p);
     if (p.mode === 'cross') {
       const goal = p.to, away = Math.sign(goal - p.u), near = Math.sign(p.u) || -away, a = Math.abs(p.u);
       p.wait += dt;
@@ -306,6 +332,8 @@ export async function build(ctx) {
       }
       if (danger && danger.gap < .5 && speed > 0) speed = 0;
       p.u += du * speed * dt; if (speed) facing = f.yaw + du * Math.PI / 2;
+    } else if (w) {
+      facing = Math.atan2(w.x - p.x, w.z - p.z); const u = Math.abs(p.u) + dt * 1.1; if (w.back > 0 && u < 9.88 && paths.free(p.s, p.side, u)) { w.back -= dt; p.u = u * p.side; speed = 1.1; }
     } else if (p.mode === 'stand' && !danger) { p.wait -= dt; facing = p.face; if (p.wait <= 0) { p.mode = 'walk'; p.bus = p.friend = false; p.pose = 0; p.want = 9.05 + random() * .7; } } else {
       const u = Math.abs(p.u), side = p.side; let forward = p.pace, want = p.want;
       if (danger) { const outward = (danger.dx * f.nx + danger.dz * f.nz) * side; want = danger.coming ? 9.88 : clamp(u + (outward >= 0 ? .5 : -.5), U0, 9.88); forward = danger.coming ? 2.6 : p.pace * .6; const back = (danger.dx * f.tx + danger.dz * f.tz) * p.dir; if (back > 0 && danger.coming) forward = 2.8; else if (back < 0 && danger.gap < .7) forward = 0; }
@@ -351,7 +379,7 @@ export async function build(ctx) {
     const useCamera = ctx.testCamera || !ctx.player, q = useCamera ? spine.locate(ctx.camera.position.x, ctx.camera.position.z).s : Number.isFinite(ctx.player.s) ? ctx.player.s : spine.locate(ctx.player.x, ctx.player.z).s, focus = clamp(q, 0, L);
     ctx.camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(vp.multiplyMatrices(ctx.camera.projectionMatrix, ctx.camera.matrixWorldInverse));
     if (!(Math.abs(focus - last) < 60)) { for (const p of people) if (!p.fixed) { p.active = p.bus = p.friend = false; } for (const p of people) if (!p.fixed) place(p, focus, false); dress(focus); }
-    last = focus; ctx.crossing.length = 0;
+    last = focus; ctx.crossing.length = 0; clock += dt; notice();
     for (const p of people) {
       if (p.fixed) { stroll(p, dt); continue; }
       if (!p.active) { p.wait -= dt; if (p.wait > 0 || !place(p, focus, true)) continue; }

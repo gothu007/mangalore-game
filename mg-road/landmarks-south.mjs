@@ -215,7 +215,8 @@ function signList() {
   return list;
 }
 const uvOf = {};
-async function loadImage(name) { const image = new Image(); image.src = new URL(`../textures/${name}`, import.meta.url).href; await image.decode(); return image; }
+import { image as fetchImage } from './fetch.mjs';
+const loadImage = name => fetchImage(new URL(`../textures/${name}`, import.meta.url), { plain: /normal/.test(name) ? 'relief' : 'stone' });
 async function signAtlas() {
   const list = await Promise.all(signList().map(async ([name, w, h, draw, source]) => ({ name, w, h, draw: typeof draw === 'string' ? (c, w, h, i) => c.drawImage(i, 0, 0, w, h) : draw, image: (source || typeof draw === 'string') && await loadImage(`mg-road/${source || draw}.jpg`) })));
   const AW = 4800, AH = 2400, gap = 8; // layout units, drawn at a slightly smaller scale
@@ -259,7 +260,7 @@ const NOISE = `
   float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
   float fb(vec2 p){return vn(p)*.55+vn(p*2.3+7.)*.3+vn(p*5.1+3.)*.15;}`;
 async function materials() {
-  const load = name => new THREE.TextureLoader().loadAsync(new URL(`../textures/${name}`, import.meta.url).href);
+  const load = async name => { const t = new THREE.Texture(await loadImage(name)); t.needsUpdate = true; return t; };
   const [grain, bump, tower] = await Promise.all([load('painted_plaster_wall_color.jpg'), load('painted_plaster_wall_normal.jpg'), load('mg-road/glass-tower.jpg')]);
   for (const t of [grain, bump]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 3, 1 / 3); t.anisotropy = 4; }
   grain.colorSpace = tower.colorSpace = THREE.SRGBColorSpace; tower.anisotropy = 8;

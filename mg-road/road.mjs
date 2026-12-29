@@ -293,10 +293,20 @@ function landMask(land) {
   for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) { const k = j * W + i; if (own[k] && own[k - 1] && own[k + 1] && own[k - W] && own[k + W]) d[k] = 255; }
   const map = new THREE.DataTexture(d, W, H, THREE.RedFormat); map.needsUpdate = true; return { map, box: new THREE.Vector4(x0, z0, W, H) };
 }
-function groundMaterial(T, land) {
-  const m = new THREE.MeshStandardMaterial({ roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 6 }), cut = landMask(land);
-  return patchShader(m, { cutMask: { value: cut.map }, cutBox: { value: cut.box }, grass: { value: T.grass }, laterite: { value: T.laterite }, noiseMap: { value: T.noise } }, 'uniform sampler2D cutMask;uniform vec4 cutBox;uniform sampler2D grass,laterite,noiseMap;vec3 soilAt(vec2 w){return mix(texture2D(laterite,w/3.3).rgb,texture2D(laterite,mat2(.8,.6,-.6,.8)*w/5.1).rgb,.5)*vec3(.88,.97,1.04);}', `
+// The same for the sets that came after them, such as L C Pai Road: one dot for each of their land tiles of 40 m, and only once that tile is built, so there is always ground to see.
+// These sets lie on one grid (tools/bake-krr/sets.mjs).
+function tileMask(ctx) {
+  const sets = (ctx.oss || []).filter(q => q.name !== 'jyoti'), all = sets.flatMap(q => q.info.tiles.map(t => [q.info.bounds.x0 + t.e, q.info.bounds.z1 - t.n - 40]));
+  const gx = all.length ? Math.min(...all.map(p => p[0])) : 0, gz = all.length ? Math.min(...all.map(p => p[1])) : 0, W = all.length ? Math.round((Math.max(...all.map(p => p[0])) - gx) / 40) + 1 : 1, H = all.length ? Math.round((Math.max(...all.map(p => p[1])) - gz) / 40) + 1 : 1;
+  const d = new Uint8Array(W * H), map = new THREE.DataTexture(d, W, H, THREE.RedFormat), names = new Set(sets.map(q => q.name)); map.unpackAlignment = 1; map.needsUpdate = true; let next = 0, open = all.length;
+  if (open) ctx.updaters.push(() => { const now = performance.now(); if (!open || now < next || !ctx.baked) return; next = now + 400; for (const p of ctx.baked.pieces) { if (p.b || !p.done || !names.has(p.set.name)) continue; const k = Math.floor((p.z - gz) / 40) * W + Math.floor((p.x - gx) / 40); if (!d[k]) { d[k] = 255; open--; map.needsUpdate = true; } } });
+  return { map, box: new THREE.Vector4(gx, gz, W * 40, H * 40) };
+}
+function groundMaterial(T, land, ctx) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 6 }), cut = landMask(land), tiles = tileMask(ctx);
+  return patchShader(m, { cutMask: { value: cut.map }, cutBox: { value: cut.box }, tileMask: { value: tiles.map }, tileBox: { value: tiles.box }, grass: { value: T.grass }, laterite: { value: T.laterite }, noiseMap: { value: T.noise } }, 'uniform sampler2D cutMask,tileMask;uniform vec4 cutBox,tileBox;uniform sampler2D grass,laterite,noiseMap;vec3 soilAt(vec2 w){return mix(texture2D(laterite,w/3.3).rgb,texture2D(laterite,mat2(.8,.6,-.6,.8)*w/5.1).rgb,.5)*vec3(.88,.97,1.04);}', `
     vec2 cutAt=(vGround.xz-cutBox.xy)/cutBox.zw; if(cutAt.x>0.&&cutAt.y>0.&&cutAt.x<1.&&cutAt.y<1.&&texture2D(cutMask,cutAt).r>.5) discard;
+    vec2 ta=(vGround.xz-1.-tileBox.xy)/tileBox.zw,tb=(vGround.xz+1.-tileBox.xy)/tileBox.zw; if(ta.x>0.&&ta.y>0.&&tb.x<1.&&tb.y<1.&&min(min(texture2D(tileMask,ta).r,texture2D(tileMask,tb).r),min(texture2D(tileMask,vec2(ta.x,tb.y)).r,texture2D(tileMask,vec2(tb.x,ta.y)).r))>.5) discard;
     vec3 nA=texture2D(noiseMap,vGround.xz/63.).rgb,nB=texture2D(noiseMap,vGround.zx/9.1).rgb;
     vec3 soil=soilAt(vGround.xz)*mix(.75,1.15,nB.r),green=mix(texture2D(grass,vGround.xz/2.6).rgb,texture2D(grass,mat2(.8,.6,-.6,.8)*vGround.xz/4.3).rgb,.5)*mix(vec3(.7,.72,.66),vec3(1.25,1.05,.95),nA.g);
     diffuseColor.rgb=mix(soil,green,smoothstep(.4,.62,nA.r*.6+nB.g*.4))*(.86+.28*texture2D(noiseMap,vGround.xz/2.3).g); gloss=.2*nB.g;`, 'mg-road-ground', 'texture2D(noiseMap,w/1.7).b*.016+texture2D(noiseMap,w/3.1).g*.06');
@@ -338,7 +348,7 @@ export function build(ctx) {
   for (const t of [asphalt, normal]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   normal.repeat.set(1 / 2.7, 1 / 2.7);
   const T = { slabs: slabTexture(), asphalt, laterite: lateriteTexture(), noise: noiseTexture(), grass: grassTexture() };
-  const surface = surfaceMaterial(T, normal), kerb = kerbMaterial(T), ground = groundMaterial(T, ctx.land);
+  const surface = surfaceMaterial(T, normal), kerb = kerbMaterial(T), ground = groundMaterial(T, ctx.land, ctx);
   const overlay = new THREE.MeshStandardMaterial({ map: overlayTexture(), vertexColors: true, transparent: true, depthWrite: false, roughness: .85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
   const flat = { cast: false }, bins = new Map();
   const into = (material, s) => { const key = material.uuid + binS(s); if (!bins.has(key)) bins.set(key, { material, s: binS(s), b: new Builder() }); return bins.get(key).b; };
@@ -433,7 +443,7 @@ export function build(ctx) {
     for (const m of road.medians) buildMedian(m, road, base);
     for (const side of [-1, 1]) for (const [a, e] of road.ranges[side]) {
       const point = (d, o, id, iu) => { const f = road.frame(d), u = side * (road.half(d) + o); return { x: f.x + f.nx * u, z: f.z + f.nz * u, y: high(d, u), ix: f.tx * id + f.nx * iu * side, iz: f.tz * id + f.nz * iu * side }; }, n = Math.max(1, Math.round((e - a) / 1.2)), step = (e - a) / n;
-      for (let i = 0; i < n;) { const from = i, bin = binS(S(a + i * step)), path = [point(a + i * step, 0, 0, 1)]; while (i < n && binS(S(a + i * step)) === bin) { i++; path.push(point(a + i * step, 0, 0, 1)); } if (!gone(path[0].x, path[0].z)) kerbRun(path, bin, from); }
+      for (let i = 0; i < n;) { const from = i, bin = binS(S(a + i * step)), path = [point(a + i * step, 0, 0, 1)], off = p => gone(p.x, p.z); do { i++; path.push(point(a + i * step, 0, 0, 1)); } while (i < n && binS(S(a + i * step)) === bin && !off(path.at(-1))); if (!off(path[0])) kerbRun(path, bin, from); }
       const slab = (d, o, y) => { const p = point(d, o, 0, 0); return { p: [p.x, p.y + y, p.z], n: UP, t: [OFF_ROAD + o, d], c: [0, .24 + .16 * Math.sin(d * .09 + side), 0] }; }, m = Math.ceil((e - a) / 3);
       for (let i = 0; i < m; i++) { const p = a + (e - a) * i / m, q = a + (e - a) * (i + 1) / m; if (gone(...at(p, 0))) continue; into(surface, S(p)).quad(slab(p, .16, .165), slab(q, .16, .165), slab(q, 1.6, .16), slab(p, 1.6, .16)); into(surface, S(p)).quad(slab(p, 1.6, .16), slab(q, 1.6, .16), slab(q, 1.62, -.3), slab(p, 1.62, -.3)); }
     }
