@@ -29,7 +29,7 @@ const SETS = {
 // at: the middle of a set and how far it reaches. nh: its roads are parts of NH 66.
 const NH = { kottara: [-560, -3590, 520], kulur: [-1040, -4490, 560], gurupura: [-1590, -5310, 520], panambur: [-2270, -6110, 580], newport: [-2880, -6950, 520], baikampady: [-3280, -7810, 500], gokulanagar: [-3560, -8610, 420], honnakatte: [-3730, -9410, 480] };
 for (const [name, at] of Object.entries(NH)) SETS[name] = { belongs: () => true, routes: [], later: true, at, nh: true };
-export const SET_NAMES = ['jyoti', 'lcpai', 'kottara', 'kulur', ...(new URLSearchParams(location.search).get('sets')?.split(',') || [])]; // ?sets= adds sets that are not finished
+export const SET_NAMES = ['jyoti', 'lcpai', ...Object.keys(NH), ...(new URLSearchParams(location.search).get('sets')?.split(',') || [])]; // ?sets= adds sets that are not finished
 // All plans are asked for at once.
 const plans = Object.fromEntries(SET_NAMES.map(n => { const p = json(new URL(`./${n}/index.json`, import.meta.url)); p.catch(() => {}); return [n, p]; }));
 

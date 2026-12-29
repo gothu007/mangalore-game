@@ -20,7 +20,7 @@ const lengths = pts => pts.reduce((c, p, i) => { c.push(i ? c[i - 1] + Math.hypo
 
 // Land and walls of one baked set. inside(x, z) limits it to the ground that belongs to it.
 export function bakedLand(info, inside) {
-  const B = info.bounds, tiles = new Set(info.tiles.map(t => t.e / B.tile + ',' + t.n / B.tile)), tileOf = (x, z) => Math.floor((x - B.x0) / B.tile) + ',' + Math.floor((B.z1 - z) / B.tile);
+  const B = info.bounds, tiles = new Set([...info.tiles, ...(info.aloft || [])].map(t => t.e / B.tile + ',' + t.n / B.tile)), tileOf = (x, z) => Math.floor((x - B.x0) / B.tile) + ',' + Math.floor((B.z1 - z) / B.tile);
   let felt = null, blocked = null;
   const set = {
     info,
