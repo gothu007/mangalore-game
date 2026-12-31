@@ -298,8 +298,10 @@ function landMask(land) {
 function tileMask(ctx) {
   const sets = (ctx.oss || []).filter(q => q.name !== 'jyoti'), all = sets.flatMap(q => q.info.tiles.map(t => [q.info.bounds.x0 + t.e, q.info.bounds.z1 - t.n - 40]));
   const gx = all.length ? Math.min(...all.map(p => p[0])) : 0, gz = all.length ? Math.min(...all.map(p => p[1])) : 0, W = all.length ? Math.round((Math.max(...all.map(p => p[0])) - gx) / 40) + 1 : 1, H = all.length ? Math.round((Math.max(...all.map(p => p[1])) - gz) / 40) + 1 : 1;
-  const d = new Uint8Array(W * H), map = new THREE.DataTexture(d, W, H, THREE.RedFormat), names = new Set(sets.map(q => q.name)); map.unpackAlignment = 1; map.needsUpdate = true; let next = 0, open = all.length;
-  if (open) ctx.updaters.push(() => { const now = performance.now(); if (!open || now < next || !ctx.baked) return; next = now + 400; for (const p of ctx.baked.pieces) { if (p.b || !p.done || !names.has(p.set.name)) continue; const k = Math.floor((p.z - gz) / 40) * W + Math.floor((p.x - gx) / 40); if (!d[k]) { d[k] = 255; open--; map.needsUpdate = true; } } });
+  const d = new Uint8Array(W * H), map = new THREE.DataTexture(d, W, H, THREE.RedFormat), names = new Set(sets.map(q => q.name)); map.unpackAlignment = 1; map.needsUpdate = true;
+  // Taken down again, the tile leaves the ground of this level in its place. A tile can belong to two sets, so they are counted.
+  const n = new Uint8Array(W * H), tell = (p, stands) => { if (p.k !== undefined || !names.has(p.set.name)) return; const k = Math.floor((p.z - gz) / 40) * W + Math.floor((p.x - gx) / 40), was = d[k]; n[k] += stands ? 1 : -1; d[k] = n[k] ? 255 : 0; if (d[k] !== was) map.needsUpdate = true; };
+  if (all.length && ctx.baked) { for (const p of ctx.baked.pieces) if (p.done) tell(p, true); ctx.baked.watchers.push(tell); }
   return { map, box: new THREE.Vector4(gx, gz, W * 40, H * 40) };
 }
 function groundMaterial(T, land, ctx) {
@@ -523,7 +525,7 @@ export function build(ctx) {
   }
   // Always present, so it bypasses the culled chunks. Reaches past the fog limit from any point on the road.
   function buildGround() {
-    const box = new THREE.Box2(); for (const [x, z] of spine.points) box.expandByPoint(new THREE.Vector2(x, z)); if (ctx.yey) box.expandByPoint(new THREE.Vector2(...ctx.yey.at(ctx.yey.length, 0))); for (const r of ctx.more) for (let d = 0; d <= r.length; d += 100) box.expandByPoint(new THREE.Vector2(...r.at(d, 0)));
+    const box = new THREE.Box2(); for (const [x, z] of spine.points) box.expandByPoint(new THREE.Vector2(x, z)); if (ctx.yey) box.expandByPoint(new THREE.Vector2(...ctx.yey.at(ctx.yey.length, 0))); for (const r of ctx.more) for (let d = 0; d <= r.length; d += 100) box.expandByPoint(new THREE.Vector2(...r.at(d, 0))); if (ctx.oss.some(q => q.name === 'pumpwell')) box.expandByPoint(new THREE.Vector2(2850, 1700));
     const c = box.getCenter(new THREE.Vector2()), size = box.getSize(new THREE.Vector2()), g = new THREE.PlaneGeometry(size.x + 1700, size.y + 1700, 8, 8); g.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(g, ground); mesh.name = 'ground'; mesh.position.set(c.x, -.05, c.y); mesh.receiveShadow = true; ctx.scene.add(mesh);
   }

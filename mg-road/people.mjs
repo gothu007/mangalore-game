@@ -289,10 +289,10 @@ export async function build(ctx) {
     }
   }
 
+  const around = (x, z, r) => ctx.trafficNear?.(x, z, r) || ctx.traffic || [];
   // Is the carriageway on this side free long enough to walk across? bold: step out and let traffic brake.
   function gapFor(s, side, seconds, bold) {
-    const movers = ctx.player?.inCar ? [...(ctx.traffic || []), ctx.player] : ctx.traffic || [];
-    for (const t of movers) {
+    const f = spine.frame(s); for (const list of [ctx.player?.inCar ? [ctx.player] : [], around(f.x, f.z, 80)]) for (const t of list) {
       if (t.parked || !Number.isFinite(t.s) || Math.abs(t.s - s) > 75 || (Math.sign(t.u) !== side && !t.turn)) continue;
       const along = t.dir ?? (Math.cos((t.yaw || 0) - spine.frame(t.s).yaw) * (t.speed < 0 ? -1 : 1) > 0 ? 1 : -1), v = Math.abs(t.speed || 0), d = (s - t.s) * along - (t.length || 4.2) / 2;
       if (d < -(t.length || 4.2) - 1.2) continue; if (d < .8) return false;
@@ -303,7 +303,7 @@ export async function build(ctx) {
   // Someone already on the road waits for a vehicle that is about to pass right in front.
   function carAhead(p, step) {
     const u = p.u + step * .9;
-    for (const t of ctx.traffic || []) { if (t.parked || Math.abs(t.s - p.s) > 30) continue; const d = (p.s - t.s) * (t.dir || 1) - t.length / 2; if (Math.abs(t.u - u) < t.width / 2 + .45 && d > -t.length - .5 && d < t.speed * 1.3 + .6) return true; }
+    for (const t of around(p.x, p.z, 45)) { if (t.parked || Math.abs(t.s - p.s) > 30) continue; const d = (p.s - t.s) * (t.dir || 1) - t.length / 2; if (Math.abs(t.u - u) < t.width / 2 + .45 && d > -t.length - .5 && d < t.speed * 1.3 + .6) return true; }
     return false;
   }
 
@@ -379,9 +379,11 @@ export async function build(ctx) {
     const useCamera = ctx.testCamera || !ctx.player, q = useCamera ? spine.locate(ctx.camera.position.x, ctx.camera.position.z).s : Number.isFinite(ctx.player.s) ? ctx.player.s : spine.locate(ctx.player.x, ctx.player.z).s, focus = clamp(q, 0, L);
     ctx.camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(vp.multiplyMatrices(ctx.camera.projectionMatrix, ctx.camera.matrixWorldInverse));
     if (!(Math.abs(focus - last) < 60)) { for (const p of people) if (!p.fixed) { p.active = p.bus = p.friend = false; } for (const p of people) if (!p.fixed) place(p, focus, false); dress(focus); }
-    last = focus; ctx.crossing.length = 0; clock += dt; notice();
+    last = focus; ctx.crossing.length = 0; clock += dt; notice(); const eye = ctx.camera.position;
     for (const p of people) {
-      if (p.fixed) { stroll(p, dt); continue; }
+      if (p.fixed) { // those far off take a longer step now and then
+        p.owed = (p.owed ?? 9) + dt; if (p.owed < 9 && p.owed < .4 && (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2 > 240 * 240) continue; stroll(p, Math.min(p.owed, .5)); p.owed = 0; continue;
+      }
       if (!p.active) { p.wait -= dt; if (p.wait > 0 || !place(p, focus, true)) continue; }
       else if (Math.abs(p.s - focus) > REACH + 8 && p.mode !== 'cross') { p.bus = p.friend = false; if (!place(p, focus, true)) continue; }
       step(p, dt); if (p.mode === 'cross' && p.stage > 0 && Math.abs(p.u) < 8 && Math.abs(p.u) > .3) ctx.crossing.push(p);

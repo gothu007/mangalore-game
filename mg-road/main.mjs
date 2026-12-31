@@ -2,7 +2,7 @@
 // ?time=day|evening|night, ?rain=1 and ?quality=0..6 (6 is the plainest) choose the look.
 import { THREE, createContext } from './core.mjs';
 import { createAtmosphere } from './atmosphere.mjs';
-import { bakedSets, joinRoads, loadRoute, openSets, readLand } from './krr.mjs';
+import { bakedSets, joinLand, joinRoads, loadRoute, openSets, readLand } from './krr.mjs';
 import { json, net, swaps } from './fetch.mjs';
 import { createStream } from './stream.mjs';
 import { loadKsr } from './ksr.mjs';
@@ -37,7 +37,7 @@ async function boot() {
   ctx.oss = []; if (ctx.krr) for (const name of oss.SET_NAMES || ['jyoti']) try { ctx.oss.push(await oss.loadOss(ctx, name)); } catch (e) { errors.push(`${name}: ${e}`); console.error('A part of the city could not be read, so its roads are missing', e); }
   ctx.roads.push(...ctx.oss.flatMap(q => q.roads));
   // The land that comes with the baked roads, asked as one.
-  const sets = [ctx.krr, ctx.ksr?.land, ...ctx.oss.map(q => q.land)].filter(Boolean); if (sets.length) ctx.land = { covered: (x, z) => sets.some(q => q.covered(x, z)), ground: (x, z) => sets.find(q => q.covered(x, z))?.ground(x, z) || 0, solid(x, z, r, hit) { for (const q of sets) q.solid(x, z, r, hit); } };
+  const sets = [ctx.krr, ctx.ksr?.land, ...ctx.oss.map(q => q.land)].filter(Boolean); if (sets.length) ctx.land = joinLand(sets);
   if (ctx.yey) ctx.strips.push({ base: ctx.yey.base, frame: ctx.yey.frame, y: 0 });
   for (const road of ctx.more) ctx.strips.push({ base: road.base, frame: road.frame, y: road.level }); // bases go up
   for (const road of [...ctx.town, ...ctx.oss.flatMap(q => q.roads).filter(r => r.tar)]) ctx.strips.push({ base: road.base, frame: road.frame, y: 0 });
@@ -76,18 +76,18 @@ async function boot() {
   // The browser builds shaders side by side as long as nobody asks for one of them, so wait until all are ready.
   const compiled = performance.now(), slow = compiled + 90000; const samples = listed.includes('krr') ? baked.sets.map(q => q.samples()) : []; if (samples.length) scene.add(...samples); effects.compile(); const made = renderer.info.programs.length;
   if (renderer.extensions.has('KHR_parallel_shader_compile')) while (performance.now() < slow && renderer.info.programs.some(p => !p.isReady())) { progress('Preparing light and shadow', .8 + .15 * renderer.info.programs.filter(p => p.isReady()).length / made); await new Promise(r => setTimeout(r, 100)); }
-  scene.remove(...samples); times.shaders = Math.round(performance.now() - compiled);
+  for (const p of renderer.info.programs) { p.getUniforms(); p.getAttributes(); } /* asks the graphics card, which costs time at the first use */ times.shaders = Math.round(performance.now() - compiled);
   progress('Sending the street to the graphics card', .96); swaps.run(); await breathe();
   const stream = ctx.stream = createStream(ctx); stream.update(true);
   const culled = []; scene.traverseVisible(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
   const sent = performance.now(), target = effects.post.target; target.scissorTest = true; target.scissor.set(0, 0, 1, 1); renderer.setRenderTarget(target); renderer.render(scene, camera); renderer.setRenderTarget(null); target.scissorTest = false; target.scissor.set(0, 0, target.width, target.height);
-  for (const o of culled) o.frustumCulled = true; times.send = Math.round(performance.now() - sent); times.programs = [made, renderer.info.programs.length];
+  scene.remove(...samples); for (const q of baked.sets) q.spare?.(); for (const o of culled) o.frustumCulled = true; times.send = Math.round(performance.now() - sent); times.programs = [made, renderer.info.programs.length]; await stream.prepare();
   const focus = { x: 0, z: 0, s: 0 }; let last = performance.now(), frames = 0; const broken = new Set();
   function tick(now) {
     const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; // a frame can be stamped earlier than the end of loading
     for (const f of ctx.updaters) try { f(dt, now / 1000, ctx.player); } catch (e) { if (!broken.has(f)) { broken.add(f); errors.push(String(e.stack || e)); console.error(e); } } // one broken part must not stop the game
     focus.x = camera.position.x; focus.z = camera.position.z; focus.s = ctx.spine.locate(focus.x, focus.z).s;
-    if (listed.includes('krr')) baked.update(); else swaps.run(2);
+    if (listed.includes('krr')) baked.update(); else swaps.run(1e6);
     stream.update();
     effects.update(dt, now / 1000); atmosphere.update();
     effects.render();

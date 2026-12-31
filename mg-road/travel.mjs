@@ -2,7 +2,7 @@
 // [name, road, metres along it]. Road 'route' is KRR Road and MG Road together, where 0 is PVS Circle.
 const KN = {
   'PVS Circle': 'ಪಿ.ವಿ.ಎಸ್. ವೃತ್ತ', 'Empire Mall': 'ಎಂಪೈರ್ ಮಾಲ್', Ballalbagh: 'ಬಲ್ಲಾಳ್‌ಬಾಗ್', 'Hotel Janatha Deluxe': 'ಹೋಟೆಲ್ ಜನತಾ ಡಿಲಕ್ಸ್', Lalbagh: 'ಲಾಲ್‌ಬಾಗ್', Ladyhill: 'ಲೇಡಿಹಿಲ್', 'Bunts Hostel': 'ಬಂಟ್ಸ್ ಹಾಸ್ಟೆಲ್',
-  Kapikad: 'ಕಾಪಿಕಾಡ್', 'Anegundi Road': 'ಆನೆಗುಂಡಿ ರಸ್ತೆ', Kuntikan: 'ಕುಂಟಿಕಾನ', Kulur: 'ಕೂಳೂರು', 'City Centre mall': 'ಸಿಟಿ ಸೆಂಟರ್ ಮಾಲ್', Hampankatta: 'ಹಂಪನಕಟ್ಟೆ', 'Milagres Church': 'ಮಿಲಾಗ್ರಿಸ್ ಚರ್ಚ್', 'Clock Tower': 'ಗಡಿಯಾರ ಗೋಪುರ', 'State Bank': 'ಸ್ಟೇಟ್ ಬ್ಯಾಂಕ್', 'Light House Hill': 'ಲೈಟ್ ಹೌಸ್ ಹಿಲ್', 'Jyoti Circle': 'ಜ್ಯೋತಿ ವೃತ್ತ', 'L C Pai Road': 'ಎಲ್.ಸಿ. ಪೈ ರಸ್ತೆ',
+  'Pumpwell flyover': 'ಪಂಪ್‌ವೆಲ್ ಮೇಲ್ಸೇತುವೆ', 'Pumpwell Circle': 'ಪಂಪ್‌ವೆಲ್ ವೃತ್ತ', Kapikad: 'ಕಾಪಿಕಾಡ್', 'Anegundi Road': 'ಆನೆಗುಂಡಿ ರಸ್ತೆ', Kuntikan: 'ಕುಂಟಿಕಾನ', 'Kuntikan flyover': 'ಕುಂಟಿಕಾನ ಮೇಲ್ಸೇತುವೆ', 'Kottara flyover': 'ಕೊಟ್ಟಾರ ಮೇಲ್ಸೇತುವೆ', Kulur: 'ಕೂಳೂರು', 'City Centre mall': 'ಸಿಟಿ ಸೆಂಟರ್ ಮಾಲ್', Hampankatta: 'ಹಂಪನಕಟ್ಟೆ', 'Milagres Church': 'ಮಿಲಾಗ್ರಿಸ್ ಚರ್ಚ್', 'Clock Tower': 'ಗಡಿಯಾರ ಗೋಪುರ', 'State Bank': 'ಸ್ಟೇಟ್ ಬ್ಯಾಂಕ್', 'Light House Hill': 'ಲೈಟ್ ಹೌಸ್ ಹಿಲ್', 'Jyoti Circle': 'ಜ್ಯೋತಿ ವೃತ್ತ', 'L C Pai Road': 'ಎಲ್.ಸಿ. ಪೈ ರಸ್ತೆ',
   Urwa: 'ಉರ್ವ', Mannagudda: 'ಮಣ್ಣಗುಡ್ಡ', Alake: 'ಅಳಕೆ', 'Car Street Temple': 'ರಥಬೀದಿ ದೇವಸ್ಥಾನ', 'Bharath Mall': 'ಭಾರತ್ ಮಾಲ್', 'KSRTC bus stand': 'ಕೆ.ಎಸ್.ಆರ್.ಟಿ.ಸಿ. ಬಸ್ ನಿಲ್ದಾಣ', 'Circuit House': 'ಸರ್ಕ್ಯೂಟ್ ಹೌಸ್', KPT: 'ಕೆ.ಪಿ.ಟಿ.', Yeyyadi: 'ಯೆಯ್ಯಾಡಿ', 'Kadri Temple': 'ಕದ್ರಿ ದೇವಸ್ಥಾನ',
   'Mangaladevi Temple': 'ಮಂಗಳಾದೇವಿ ದೇವಸ್ಥಾನ', Kankanady: 'ಕಂಕನಾಡಿ', 'Unity Hospital': 'ಯೂನಿಟಿ ಆಸ್ಪತ್ರೆ', Kottara: 'ಕೊಟ್ಟಾರ', 'Kottara Chowki': 'ಕೊಟ್ಟಾರ ಚೌಕಿ', 'Kulur bridge': 'ಕೂಳೂರು ಸೇತುವೆ', Panambur: 'ಪಣಂಬೂರು', Baikampady: 'ಬೈಕಂಪಾಡಿ',
 };
@@ -12,8 +12,8 @@ const PLACES = [
   ['City centre', [['City Centre mall', 'ksr', 690], ['Hampankatta', 'ksr', 930], ['Milagres Church', 'ksr', 1275], ['Clock Tower', 'mangala', 312], ['State Bank', 'mangala', 985], ['Light House Hill', 'hill', 140], ['Jyoti Circle', 'balmatta', 400], ['L C Pai Road', /^L\.? ?C\.? Pai Road/i]]],
   ['Mannagudda and Car Street', [['Urwa', 'manna', 400], ['Mannagudda', 'manna', 700], ['Alake', 'manna', 1560], ['Car Street Temple', 'manna', 2375]]],
   ['Bejai and Kadri', [['Bharath Mall', 'bejai', 190], ['KSRTC bus stand', 'bejai', 300], ['Circuit House', 'yey', 1225], ['KPT', 'yey', 1480], ['Yeyyadi', 'yey', 1990], ['Kadri Temple', 'kadri', 825], ['Kapikad', 'kavoor', 640], ['Anegundi Road', 'anegundi', 300], ['Kuntikan', 'kuntikan', 230]]],
-  ['South and north', [['Mangaladevi Temple', 'mangala', 2840], ['Kankanady', 'mangala', 5560], ['Unity Hospital', 'falnir', 865], ['Kottara', 'north', 850]]],
-  ['NH 66', [['Kottara Chowki', /Kott?ara (Chowk|Cross|Circle)/i], ['Kulur', /^NH 66, Kulur/i], ['Kulur bridge', /(Kul(u|oo)r|Gurupura|Phalguni).*bridge/i], ['Panambur', /^Panambu?r/i], ['Baikampady', /^Baikampad[iy]/i]]],
+  ['South and north', [['Mangaladevi Temple', 'mangala', 2840], ['Kankanady', 'mangala', 5560], ['Unity Hospital', 'falnir', 865], ['Pumpwell flyover', 'pumpwell', 400], ['Pumpwell Circle', 'pumpwellwest', 385], ['Kottara', 'north', 850]]],
+  ['NH 66', [['Kuntikan flyover', /^Kuntikan flyover/], ['Kottara flyover', /^Kottara flyover/], ['Kottara Chowki', /Kott?ara (Chowk|Cross|Circle)/i], ['Kulur', /^NH 66, Kulur/i], ['Kulur bridge', /(Kul(u|oo)r|Gurupura|Phalguni).*bridge/i], ['Panambur', /^Panambu?r/i], ['Baikampady', /^Baikampad[iy]/i]]],
 ];
 const FONT = '500 12px Bahnschrift, "DIN Alternate", system-ui, sans-serif', icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const MORE = `<button type="button" class="mg-more" tabindex="-1" aria-hidden="true">More${icon('<path d="m6 9 6 6 6-6"/>')}</button>`;

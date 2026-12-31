@@ -5,6 +5,7 @@ import { createVehicle } from './vehicles.mjs';
 import { createHud, placeAt } from './hud.mjs';
 import { createCrash } from './crash.mjs';
 import { createSound } from './sound.mjs';
+import { eye, seenFrom } from './krr.mjs';
 import { classOf, collide, outcome, pointSpeed, slideFree, specOf, startTip, stepTip } from './physics.mjs';
 
 const LANE = 2.1, EDGE_U = 16, END_MARGIN = 30, STUB_LENGTH = 40, MAX_STEP = .22;
@@ -52,11 +53,11 @@ function segmentHit(pts, ax, az, bx, bz) {
 // ---------------------------------------------------------------- world: solids, limits and ground height
 function createWorld(ctx) {
   const { spine, junctions, krr, land, ksr } = ctx, CELL = 8, grid = new Map();
-  let indexed = -1, stamp = 0; const cameraWalls = [];
+  let indexed = -1, stamp = 0; const cameraWalls = [], wallGrid = new Map(), WALL_CELL = 40; let inside = null;
   const cellKey = (i, j) => i * 100003 + j;
   const medianOf = new WeakMap(), onMedian = c => { if (!c.pts) return false; if (!medianOf.has(c)) medianOf.set(c, c.pts.every(([x, z]) => Math.abs(spine.locate(x, z).u) < .9)); return medianOf.get(c); };
   function reindex() {
-    grid.clear(); cameraWalls.length = 0; indexed = ctx.colliders.length;
+    grid.clear(); wallGrid.clear(); cameraWalls.length = 0; indexed = ctx.colliders.length;
     for (const c of ctx.colliders) {
       let x0, x1, z0, z1;
       if (c.pts) { const xs = c.pts.map(p => p[0]), zs = c.pts.map(p => p[1]); x0 = Math.min(...xs); x1 = Math.max(...xs); z0 = Math.min(...zs); z1 = Math.max(...zs); }
@@ -68,7 +69,10 @@ function createWorld(ctx) {
       for (let i = Math.floor((x0 - 2) / CELL); i <= Math.floor((x1 + 2) / CELL); i++) for (let j = Math.floor((z0 - 2) / CELL); j <= Math.floor((z1 + 2) / CELL); j++) { const k = cellKey(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(entry); }
       // Only building-sized solids block the camera. Walls, poles and trunks do not.
       let area = 0; if (c.pts) for (let i = 0, j = c.pts.length - 1; i < c.pts.length; j = i++) area += c.pts[j][0] * c.pts[i][1] - c.pts[i][0] * c.pts[j][1];
-      if (Math.abs(area / 2) > 24 && !(c.h < 3)) cameraWalls.push({ pts: c.pts, x: (x0 + x1) / 2, z: (z0 + z1) / 2, reach: Math.hypot(x1 - x0, z1 - z0) / 2 });
+      if (Math.abs(area / 2) > 24 && !(c.h < 3)) {
+        const w = { pts: c.pts, x: (x0 + x1) / 2, z: (z0 + z1) / 2, reach: Math.hypot(x1 - x0, z1 - z0) / 2 }, r = w.reach + 20; cameraWalls.push(w); // 20 m: more than the camera is ever away
+        for (let i = Math.floor((w.x - r) / WALL_CELL); i <= Math.floor((w.x + r) / WALL_CELL); i++) for (let j = Math.floor((w.z - r) / WALL_CELL); j <= Math.floor((w.z + r) / WALL_CELL); j++) { const k = cellKey(i, j); if (!wallGrid.has(k)) wallGrid.set(k, []); wallGrid.get(k).push(w); }
+      }
     }
   }
   // Closed stretches of the median, as [from, to] in s.
@@ -86,8 +90,8 @@ function createWorld(ctx) {
     const mg = outsideMg(x, z, q); if (!mg || !krr) return mg; const other = krr.outside(x, z); return !other ? null : other.d < mg.d ? other : mg;
   }
   function outsideMg(x, z, q) {
-    let best = outsideRoad(x, z, q); if (!best) return null;
-    for (const road of ctx.roads) { const o = road.outside(x, z); if (!o) continue; if (o.d <= 0) return null; if (o.d < best.d) best = o; }
+    let best = outsideRoad(x, z, q); if (!best) return null; if (inside?.outside(x, z)?.d <= 0) return null; // most often still on the same road as before
+    for (const road of ctx.roads) { const o = road.outside(x, z); if (!o) continue; if (o.d <= 0) { inside = road; return null; } if (o.d < best.d) best = o; }
     return best;
   }
   function outsideRoad(x, z, q) {
@@ -108,6 +112,8 @@ function createWorld(ctx) {
   }
   return {
     get cameraWalls() { return cameraWalls; }, median, outside,
+    // The large solids that can stand between the camera and a place.
+    wallsNear: (x, z) => wallGrid.get(cellKey(Math.floor(x / WALL_CELL), Math.floor(z / WALL_CELL))) || [],
     refresh() { if (ctx.colliders.length !== indexed) reindex(); },
     // Calls hit(nx, nz, depth) for every solid that overlaps the circle.
     statics(x, z, r, hit, onFoot = false) {
@@ -133,7 +139,7 @@ function createWorld(ctx) {
       }
     },
     ground(q, x, z) {
-      if (land?.covered(x, z)) return land.ground(x, z);
+      if (land?.covered(x, z)) return land.ground(x, z); q ||= spine.locate(x, z);
       if (Math.abs(q.u) > 9) for (const road of ctx.town) if (road.holds(x, z)) return road.ground(x, z);
       for (const road of ctx.more) if (road.level && road.holds(x, z)) return road.ground(x, z);
       if (ksr?.onTail(x, z)) return ksr.ground(x, z);
@@ -238,7 +244,7 @@ export function build(ctx) {
   scene.add(person.group);
   // Road coordinates over both roads: s below -30 is KRR Road, towards Bunts Hostel.
   const { krr } = ctx, FIRST = krr ? krr.end + 22 : -END_MARGIN + 4, START_S = 24;
-  const { locate, frame } = ctx.route, groundAt = (x, z) => world.ground(spine.locate(x, z), x, z);
+  const { locate, frame } = ctx.route, groundAt = (x, z) => world.ground(null, x, z);
   const spot = (s, u) => { const f = frame(s); return { x: f.x + f.nx * u, z: f.z + f.nz * u }; };
   const held = new Set(), player = ctx.player = { x: 0, z: 0, yaw: 0, speed: 0, inCar: true, s: START_S, u: -LANE, horn: false };
   const foot = { length: .5, width: .5, down: null, x: 0, z: 0, y: 0, yaw: 0, speed: 0, vx: 0, vz: 0 };
@@ -261,10 +267,12 @@ export function build(ctx) {
 
   const key = (...codes) => codes.some(c => held.has(c)) ? 1 : 0;
   const massOf = b => specOf(b.kind).mass, WALL = {}, KERB = {};
-  const near = (t, b, more) => (t.x - b.x) ** 2 + (t.z - b.z) ** 2 < ((t.length + t.width + b.length + b.width) / 2 + more) ** 2;
+  const near = (t, b, more) => (t.x - b.x) ** 2 + (t.z - b.z) ** 2 < ((t.length + t.width + b.length + b.width) / 2 + more) ** 2 && !(b.y !== undefined && t.y !== undefined && Math.abs(t.y - b.y) > 2.6 && ctx.land?.layered?.(t.x, t.z));
+  // The vehicles of the traffic that can lie within r metres, see traffic.mjs.
+  const trafficNear = (x, z, r) => ctx.trafficNear ? ctx.trafficNear(x, z, r) : ctx.traffic || [];
   // Vehicles close to a body: { t, q, left }, q the physics body once there is a touch.
   function around(b, more = .5) {
-    const out = []; for (const t of ctx.traffic || []) if (!t.taken && near(t, b, more)) out.push({ t, q: null }); for (const p of parked) if (p !== b && near(p, b, more)) out.push({ t: p, q: p, left: true });
+    const out = []; for (const t of trafficNear(b.x, b.z, 25)) if (!t.taken && near(t, b, more)) out.push({ t, q: null }); for (const p of parked) if (p !== b && near(p, b, more)) out.push({ t: p, q: p, left: true });
     if (b !== car && player.inCar && b !== foot && near(car, b, more)) out.push({ t: car, q: car }); return out;
   }
   // Which way a push rolls a body over: 1 lifts its left side.
@@ -274,6 +282,7 @@ export function build(ctx) {
   // Moves a vehicle out of everything it overlaps, both sides by their weight, then gives one blow for each thing it touches. Returns the deepest overlap that is still left.
   function touch(b, dt) {
     const list = around(b), hits = []; let left = 0, pressed = false; b.over = Math.max(0, b.over - dt);
+    const road = spine.locate(b.x, b.z), byMedian = Math.abs(road.u) < b.length + 4 && road.s > -b.length - 4 && road.s < spine.length + b.length + 4;
     const meet = (e, nx, nz, depth, o) => {
       if (depth < 1e-4) return; const px = b.x + Math.sin(b.yaw) * o - nx * b.radius, pz = b.z + Math.cos(b.yaw) * o - nz * b.radius; let share = 1;
       if (e.t && !e.q) e.q = ctx.npc?.body(e.t) || null;
@@ -289,10 +298,10 @@ export function build(ctx) {
     for (let pass = 0; pass < 4; pass++) {
       left = 0;
       for (const o of b.probes) {
-        const x = () => b.x + Math.sin(b.yaw) * o, z = () => b.z + Math.cos(b.yaw) * o;
-        for (const e of list) boxHit(e.q || e.t, x(), z(), b.radius, (nx, nz, d) => meet(e, nx, nz, d, o));
-        world.medianHit(x(), z(), b.radius, spine.locate(x(), z()), (nx, nz, d) => kerb(nx, nz, d, o));
-        world.statics(x(), z(), b.radius, (nx, nz, d, low) => low ? kerb(nx, nz, d, o) : meet(WALL, nx, nz, d, o));
+        const fx = Math.sin(b.yaw) * o, fz = Math.cos(b.yaw) * o; // the body itself moves with every touch
+        for (const e of list) boxHit(e.q || e.t, b.x + fx, b.z + fz, b.radius, (nx, nz, d) => meet(e, nx, nz, d, o));
+        if (byMedian) world.medianHit(b.x + fx, b.z + fz, b.radius, spine.locate(b.x + fx, b.z + fz), (nx, nz, d) => kerb(nx, nz, d, o));
+        world.statics(b.x + fx, b.z + fz, b.radius, (nx, nz, d, low) => low ? kerb(nx, nz, d, o) : meet(WALL, nx, nz, d, o));
       }
       if (left < .002) break;
     }
@@ -432,11 +441,13 @@ export function build(ctx) {
   function toRoad(b, d, u) {
     const way = u < 0 ? 0 : Math.PI; let at = clamp(d, b.first, b.limit - 6);
     for (const o of [0, 6, -6, 12, -12, 18, -18]) { const [x, z] = b.at(at + o, u); if (at + o > b.first - 2 && at + o < b.limit && !(ctx.traffic || []).some(t => !t.taken && Math.hypot(t.x - x, t.z - z) < (t.length + car.length) / 2 + 1)) { at += o; break; } }
-    const f = b.frame(at), [x, z] = b.at(at, u); Object.assign(car, { x, z, yaw: f.yaw + way, vx: 0, vz: 0, speed: 0, steer: 0, slip: 0, pitch: 0, roll: 0, pitchV: 0, rollV: 0, braking: false }); seat();
+    const f = b.frame(at), [x, z] = b.at(at, u); down = b; Object.assign(car, { x, z, yaw: f.yaw + way, vx: 0, vz: 0, speed: 0, steer: 0, slip: 0, pitch: 0, roll: 0, pitchV: 0, rollV: 0, braking: false }); settle(); seat();
   }
+  // Height of the car on the road it was put on, which may run over or below another one.
+  let down = null; const settle = always => { const f = () => { car.y = groundAt(car.x, car.z); car.frontY = null; }; if (down?.own) down.own(f); else if (always) f(); eye.y = car.y; };
   function toLane(s, u) {
     if (s === undefined) { const h = player.inCar ? car : foot; for (const b of ctx.roads) if (b.holds(h.x, h.z)) { const q = b.locate(h.x, h.z); return toRoad(b, q.d, q.u < 0 ? -b.lane : b.lane); } }
-    const here = player.inCar ? car : foot, q = locate(here.x, here.z); s = clamp(s ?? q.s, FIRST, spine.length + END_MARGIN - 4);
+    down = null; const here = player.inCar ? car : foot, q = locate(here.x, here.z); s = clamp(s ?? q.s, FIRST, spine.length + END_MARGIN - 4);
     const given = u !== undefined; u ??= q.u < 0 ? -LANE : LANE; const heading = u < 0 ? 0 : Math.PI;
     let at = s;
     if (!given) for (const d of [0, 7, -7, 14, -14, 21, -21, 28]) { const p = spot(s + d, u); if (s + d > FIRST && s + d < spine.length + 20 && !(ctx.traffic || []).some(t => !t.taken && Math.hypot(t.x - p.x, t.z - p.z) < (t.length + car.length) / 2 + 1)) { at = s + d; break; } }
@@ -455,13 +466,13 @@ export function build(ctx) {
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), gap = car.width / 2 + .5;
     // Right-hand drive: try the driver's door first, then the kerb side, then behind and in front.
     const spots = [[-gap, .3], [gap, .3], [0, -car.length / 2 - .6], [0, car.length / 2 + .6]].map(([l, a]) => [car.x + fz * l + fx * a, car.z - fx * l + fz * a]), spot = spots.find(p => freeSpot(...p)) || spots[0];
-    Object.assign(foot, { x: spot[0], z: spot[1], yaw: car.yaw, vx: 0, vz: 0, speed: 0 }); Object.assign(car, { vx: 0, vz: 0, speed: 0, steer: 0, throttle: 0, braking: false }); car.setBrake(false);
+    Object.assign(foot, { x: spot[0], z: spot[1], y: car.y, yaw: car.yaw, vx: 0, vz: 0, speed: 0 }); Object.assign(car, { vx: 0, vz: 0, speed: 0, steer: 0, throttle: 0, braking: false }); car.setBrake(false);
     car.loose = !!car.tip && !car.tip.done; setRider(car, false); parked.push(car); player.inCar = false; person.group.visible = true; view.yaw = car.yaw; view.lookYaw = view.lookPitch = 0;
   }
   function edgeDistance(b) { const dx = foot.x - b.x, dz = foot.z - b.z, fx = Math.sin(b.yaw), fz = Math.cos(b.yaw); return Math.hypot(Math.max(0, Math.abs(dx * fx + dz * fz) - b.length / 2), Math.max(0, Math.abs(dx * fz - dz * fx) - b.width / 2)); }
   function findVehicle() {
     let best = null, near = 1.8;
-    for (const b of [...parked, ...(ctx.traffic || [])]) { if (b.taken || b.fallen || b.wrecked || Math.abs(b.speed || 0) > .6 || !(parked.includes(b) || kindOf(b))) continue; const d = edgeDistance(b) - (b === car ? .3 : 0); if (d < near) { near = d; best = b; } }
+    for (const list of [parked, trafficNear(foot.x, foot.z, 15)]) for (const b of list) { if (b.taken || b.fallen || b.wrecked || Math.abs(b.speed || 0) > .6 || !(parked.includes(b) || kindOf(b))) continue; const d = edgeDistance(b) - (b === car ? .3 : 0); if (d < near) { near = d; best = b; } }
     return best;
   }
   const kindOf = t => HANDLING[t.kind] ? t.kind : null;
@@ -491,7 +502,7 @@ export function build(ctx) {
   const view = { yaw: car.yaw, lookYaw: 0, lookPitch: 0, sinceDrag: 9, reach: 5.6, fov: camera.fov, intro: 1, shake: 0, low: 0 };
   function clearReach(tx, tz, dx, dz, length) {
     let best = length;
-    for (const w of world.cameraWalls) { if ((w.x - tx) ** 2 + (w.z - tz) ** 2 > (w.reach + length + 1) ** 2) continue; const t = segmentHit(w.pts, tx, tz, tx + dx * (length + .5), tz + dz * (length + .5)); if (t < 1) best = Math.min(best, t * (length + .5) - .5); }
+    for (const w of world.wallsNear(tx, tz)) { if ((w.x - tx) ** 2 + (w.z - tz) ** 2 > (w.reach + length + 1) ** 2) continue; const t = segmentHit(w.pts, tx, tz, tx + dx * (length + .5), tz + dz * (length + .5)); if (t < 1) best = Math.min(best, t * (length + .5) - .5); }
     return Math.max(.5, best);
   }
   function aimCamera(dt) {
@@ -530,7 +541,8 @@ export function build(ctx) {
   function setFov(want, dt) { view.fov += (want - view.fov) * ease(3, dt); if (Math.abs(camera.fov - view.fov) > .01) { camera.fov = view.fov; camera.updateProjectionMatrix(); } }
 
   // ---- place the meshes
-  function poseCar(c, dt) {
+  const poseCar = (c, dt) => seenFrom(c.y, () => poseNow(c, dt));
+  function poseNow(c, dt) {
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), a = c.length * .32, w = c.width * .42, at = (l, f) => { const x = c.x + fz * l + fx * f, z = c.z - fx * l + fz * f; return groundAt(x, z); };
     const fl = at(w, a), fr = at(-w, a), bl = at(w, -a), br = at(-w, -a), k = ease(16, dt), front = (fl + fr) / 2, step = c.frontY === null ? 0 : front - c.frontY; c.frontY = front;
     // The front wheels run up or down a kerb within one frame.
@@ -542,12 +554,15 @@ export function build(ctx) {
     for (const wheel of c.wheels) { wheel.mesh.rotation.x = (c.spin / wheel.radius) % (Math.PI * 2); wheel.mesh.rotation.y = wheel.steer ? c.steer : 0; }
   }
   const mode = () => !player.inCar ? foot.down ? 'thrown' : 'foot' : car.tip ? 'flip' : car.dead ? 'wreck' : car.daze > 0 ? 'spin' : 'drive';
+  let named = null; // the name of the place, asked again after every metre
   function publish() {
     const me = player.inCar ? car : foot, q = locate(me.x, me.z);
-    Object.assign(player, { state: mode(), kind: player.inCar ? car.kind : null, vx: me.vx, vz: me.vz, place: ctx.roads.reduce((found, b) => found || b.place(me.x, me.z), null), x: me.x, z: me.z, yaw: turn(me.yaw), speed: me.speed, s: q.s, u: q.u, horn: started && !paused && !!key('KeyH') && player.inCar, length: player.inCar ? car.length : .5, width: player.inCar ? car.width : .5 });
+    if (!named || Math.abs(me.x - named.x) + Math.abs(me.z - named.z) > 1 || Math.abs((me.y || 0) - named.y) > .5) named = { x: me.x, z: me.z, y: me.y || 0, place: ctx.roads.reduce((found, b) => found || b.place(me.x, me.z), null) };
+    Object.assign(player, { state: mode(), kind: player.inCar ? car.kind : null, vx: me.vx, vz: me.vz, place: named.place, x: me.x, z: me.z, y: me.y, yaw: turn(me.yaw), speed: me.speed, s: q.s, u: q.u, horn: started && !paused && !!key('KeyH') && player.inCar, length: player.inCar ? car.length : .5, width: player.inCar ? car.width : .5 });
     return q;
   }
   function advance(dt) {
+    eye.y = player.inCar ? car.y : foot.y;
     world.refresh(); thumpWait -= dt; crash.update(dt, player.inCar ? car : null);
     if (started && !waiting) { simulate(dt); moveLeft(dt); } const q = publish(); if (!car.loose) poseCar(car, dt);
     // Nobody stays stuck: the way back is offered after two seconds and again later.
@@ -583,13 +598,13 @@ export function build(ctx) {
     const [px, pz, road, d] = hit, name = road === 'route' ? placeAt(d) : road.name === 'branch' ? 'B S Road' : road.place(px, pz)?.[0] || road.title || 'Road'; return { x: px, z: pz, road, d, name, far: Math.sqrt(far) };
   }
   // Land that is still on its way: the car is held until it lies there.
-  function settleAt(x, z) { if (ctx.ready?.(x, z)) return; const p = ctx.ensure?.(x, z); if (!p?.then) return; const mine = ++trip; waiting = mine; const done = () => { if (waiting !== mine) return; waiting = 0; world.refresh(); car.y = groundAt(car.x, car.z); car.frontY = null; }; p.then(done, done); }
+  function settleAt(x, z) { if (ctx.ready?.(x, z)) return; const p = ctx.ensure?.(x, z); if (!p?.then) return; const mine = ++trip; waiting = mine; const done = () => { if (waiting !== mine) return; waiting = 0; world.refresh(); settle(true); }; p.then(done, done); }
   let trip = 0;
   // Puts the car on a road, facing away from a dead end close ahead.
   function travel(road, d) {
     const free = p => !(ctx.traffic || []).some(t => !t.taken && Math.hypot(t.x - p.x, t.z - p.z) < (t.length + car.length) / 2 + 2);
     if (road === 'route') { const u = d > spine.length - 40 ? LANE : -LANE; toLane([0, 8, -8, 16, -16, 24, -24].map(o => clamp(d + o, FIRST, spine.length + END_MARGIN - 4)).find(s => free(spot(s, u))) ?? d, u); } else toRoad(road, d, d > road.limit - 60 ? road.lane : -road.lane);
-    car.y = groundAt(car.x, car.z); settleAt(car.x, car.z); before = false; setMap(false); if (!started) begin(); else if (paused) setPaused(false); hud.setPaused(false); publish(); view.intro = 0; aimCamera(.016);
+    settle(true); settleAt(car.x, car.z); before = false; setMap(false); if (!started) begin(); else if (paused) setPaused(false); hud.setPaused(false); publish(); view.intro = 0; aimCamera(.016);
   }
   function setPaused(on) { if (!started || paused === on) return; paused = on; held.clear(); hud.setPaused(on); sound.quiet(on); }
   function begin() { if (started) return; started = true; hud.setStarted(true); }

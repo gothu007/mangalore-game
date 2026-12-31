@@ -55,7 +55,7 @@ const ALL_KEYS = [['W A S D', 'Drive or walk'], ['Space', 'Handbrake'], ['E', 'G
 
 async function creditsLine() {
   const osm = 'Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
-  const crash = `<a href="https://github.com/Mangalore-OSS/Mangalore-OSS.github.io" target="_blank" rel="noopener">Streets from Mangalore OSS</a> (KRR Road, K S Rao Road, Jyoti Circle, Balmatta Road, Light House Hill Road, L C Pai Road, Kodialguttu Road, Jail Road, Bejai Kavoor Road, Anegundi Road, NH 66 from Kottara Chowki to Honnakatte; also the crash effects), <a href="${new URL('../vendor/MANGALORE-OSS-LICENSE.txt', import.meta.url)}" target="_blank" rel="noopener">MIT licence</a>`;
+  const crash = `<a href="https://github.com/Mangalore-OSS/Mangalore-OSS.github.io" target="_blank" rel="noopener">Streets from Mangalore OSS</a> (KRR Road, K S Rao Road, Jyoti Circle, Balmatta Road, Light House Hill Road, L C Pai Road, Kodialguttu Road, Jail Road, Bejai Kavoor Road, Anegundi Road, NH 66 from Kuntikan to Honnakatte, Pumpwell flyover and the roads around it; also the crash effects), <a href="${new URL('../vendor/MANGALORE-OSS-LICENSE.txt', import.meta.url)}" target="_blank" rel="noopener">MIT licence</a>`;
   try {
     const list = await (await fetch(new URL('../textures/mg-road/credits.json', import.meta.url))).json(), groups = new Map();
     for (const c of list) { const k = c.author + '|' + c.license; if (!groups.has(k)) groups.set(k, { ...c, sources: new Set() }); groups.get(k).sources.add(c.source); }

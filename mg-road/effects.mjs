@@ -1,4 +1,5 @@
 // Everything that moves in the air or shines: street light, headlights, rain, dust, smoke, leaves, birds, grass, water. Also the choice of time and weather.
+import { THREE } from './core.mjs';
 import { FX, enrich } from './fx.mjs';
 import { createPost } from './post.mjs';
 import { LOOKS } from './atmosphere.mjs';
@@ -9,7 +10,13 @@ import { buildGrass } from './grass.mjs';
 import { buildWater } from './water.mjs';
 import { buildFestival } from './festival.mjs';
 
-const TIMES = Object.keys(LOOKS);
+const TIMES = Object.keys(LOOKS), plain = THREE.Object3D.prototype.updateMatrixWorld;
+// Places of everything that shows, as three.js works them out, but without the thousands of hidden pieces of the map. A piece gets its place in the frame that shows it.
+function settle(o, force) {
+  if (!o.visible) { if (force) o.matrixWorldNeedsUpdate = true; return; } if (o.updateMatrixWorld !== plain) { o.updateMatrixWorld(force); return; } if (o.matrixAutoUpdate) o.updateMatrix();
+  if (o.matrixWorldNeedsUpdate || force) { if (o.matrixWorldAutoUpdate) { if (o.parent) o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix); else o.matrixWorld.copy(o.matrix); } o.matrixWorldNeedsUpdate = false; force = true; }
+  const { children } = o; for (let i = 0; i < children.length; i++) settle(children[i], force);
+}
 
 export function createEffects(ctx, atmosphere) {
   const { scene, camera, renderer } = ctx, post = createPost(renderer), state = { time: 'day', rain: false, festive: true }, systems = [];
@@ -24,9 +31,9 @@ export function createEffects(ctx, atmosphere) {
     set(next) { Object.assign(state, next); atmosphere.set(state.time, state.rain); post.glow = state.time === 'night' ? .16 : state.time === 'evening' ? .13 : .07; post.cut = state.time === 'night' ? .9 : 1.5; for (const f of api.listeners) f(state); },
     listeners: [],
     nextTime() { api.set({ time: TIMES[(TIMES.indexOf(state.time) + 1) % TIMES.length] }); }, toggleRain() { api.set({ rain: !state.rain }); }, toggleLights() { api.set({ festive: !state.festive }); },
-    update(dt, time) { FX.uTime.value = time % 3600; const p = ctx.player; if (p) FX.uFloor.value += (floorAt(ctx, p.x, p.z) - FX.uFloor.value) * Math.min(1, dt * 4 + (Math.abs(FX.uFloor.value - floorAt(ctx, p.x, p.z)) > 3 ? 1 : 0)); for (const s of systems) s(dt, time, state); quality(dt); },
+    update(dt, time) { FX.uTime.value = time % 3600; const p = ctx.player; if (p) { const by = floorAt(ctx, p.x, p.z) - FX.uFloor.value; FX.uFloor.value += by * Math.min(1, dt * 4 + (Math.abs(by) > 3 ? 1 : 0)); } for (const s of systems) s(dt, time, state); quality(dt); },
     // On a slow computer the shadows are drawn for every second picture only.
-    render() { if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = turn = !turn; post.render(scene, camera); },
+    render() { if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = turn = !turn; settle(scene, false); scene.matrixWorldAutoUpdate = false; post.render(scene, camera); scene.matrixWorldAutoUpdate = true; },
   };
   // Lowers the finish in steps when the computer cannot keep up, and never raises it again in the middle of a drive.
   let slow = 0, wait = 0, step = 0, turn = false; const params = new URLSearchParams(location.search), fixed = params.has('cam') || params.has('quality');

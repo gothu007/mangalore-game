@@ -10,6 +10,8 @@ import { picture } from './fetch.mjs';
 
 export { THREE };
 export const CHUNK = 80;
+// What never moves: its place is worked out once, not in every frame.
+export const still = o => { o.updateMatrix(); o.matrixAutoUpdate = false; o.matrixWorldNeedsUpdate = true; return o; };
 
 // Cross-section, as |u| in metres from the median centre line. u < 0 is west (northbound), u > 0 is east (southbound).
 export const SECTION = { median: .35, lane1: 2.1, lane2: 5.55, road: 7.35, shoulder: 8.6, kerb: 8.8, footpath: 10, buildingLine: 12 };
@@ -100,7 +102,7 @@ export const LANDMARKS = {
 };
 
 export function createContext(data, scene) {
-  const spine = new Spine(data), junctions = findJunctions(data, spine);
+  still(scene); const spine = new Spine(data), junctions = findJunctions(data, spine);
   const buildings = data.buildings.map(b => {
     const q = b.pts.map(p => spine.locate(...p)), us = q.map(p => p.u), ss = q.map(p => p.s), side = Math.sign(us.reduce((a, c) => a + c, 0)) || 1;
     return { ...b, side, s0: Math.min(...ss), s1: Math.max(...ss), uMin: Math.min(...us.map(Math.abs)), uMax: Math.max(...us.map(Math.abs)) };
@@ -112,7 +114,7 @@ export function createContext(data, scene) {
   for (const [owner, l] of Object.entries(LANDMARKS)) for (const e of l.extra) { const s = e.s ?? spine.locate(...e.near).s; reserved.push({ ...e, owner, s0: s - e.length / 2, s1: s + e.length / 2 }); }
 
   const chunks = new Map();
-  const chunkGroup = s => { const own = ctx.strips.findLast(q => s >= q.base - CHUNK), k = Math.floor((own ? s : Math.max(-CHUNK, Math.min(spine.length + CHUNK, s))) / CHUNK); if (!chunks.has(k)) { const g = new THREE.Group(); g.name = 'chunk' + k; g.userData.s = (k + .5) * CHUNK; if (own) { g.userData.at = own.frame((k + .5) * CHUNK - own.base); g.position.y = own.y; } scene.add(g); chunks.set(k, g); } return chunks.get(k); };
+  const chunkGroup = s => { const own = ctx.strips.findLast(q => s >= q.base - CHUNK), k = Math.floor((own ? s : Math.max(-CHUNK, Math.min(spine.length + CHUNK, s))) / CHUNK); if (!chunks.has(k)) { const g = new THREE.Group(); g.name = 'chunk' + k; g.userData.s = (k + .5) * CHUNK; if (own) { g.userData.at = own.frame((k + .5) * CHUNK - own.base); g.position.y = own.y; } still(g); scene.add(g); chunks.set(k, g); } return chunks.get(k); };
   const pending = new Map();
 
   const ctx = {
@@ -141,11 +143,11 @@ export function createContext(data, scene) {
       for (const list of by.values()) {
         const m = new THREE.InstancedMesh(geometry, material, list.length); m.castShadow = cast; m.receiveShadow = receive;
         list.forEach((it, i) => { m.setMatrixAt(i, it.matrix); if (it.color) m.setColorAt(i, new THREE.Color(it.color)); });
-        m.computeBoundingSphere(); chunkGroup(list[0].s).add(m);
+        m.computeBoundingSphere(); chunkGroup(list[0].s).add(still(m));
       }
     },
     flush() {
-      for (const p of pending.values()) { const g = mergeGeometries(p.list); if (ctx.land && p.s < 200) dropCovered(g, ctx.land); const m = new THREE.Mesh(g, p.material); m.castShadow = p.cast; m.receiveShadow = p.receive; chunkGroup(p.s).add(m); }
+      for (const p of pending.values()) { const g = mergeGeometries(p.list); if (ctx.land && p.s < 200) dropCovered(g, ctx.land); const m = new THREE.Mesh(g, p.material); m.castShadow = p.cast; m.receiveShadow = p.receive; chunkGroup(p.s).add(still(m)); }
       pending.clear();
     },
   };

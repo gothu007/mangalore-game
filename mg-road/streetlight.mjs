@@ -21,6 +21,8 @@ export function postRoom(ctx, x, z, skip) {
 }
 
 export function buildPosts(ctx) {
+  // Lamps that stand in an imported set with a flyover, on its deck and below it: the head hangs 1.5 m out from the post.
+  for (const q of ctx.oss || []) if (q.land?.twofold) for (const l of q.info?.lamps || []) { const a = l.arm * Math.PI / 180, x = l.x + Math.sin(a) * 1.5, z = l.z - Math.cos(a) * 1.5; ctx.lamps.push({ x, z, y: l.y, heads: [[x, l.y + l.H, z]], yaw: Math.PI - a }); }
   const spots = [], ground = (x, z) => ctx.land?.covered(x, z) ? ctx.land.ground(x, z) : ctx.town?.length ? groundBefore(ctx, x, z) : null, apart = (x, z) => spots.every(s => (s.x - x) ** 2 + (s.z - z) ** 2 > 169) && ctx.lamps.every(l => (l.x - x) ** 2 + (l.z - z) ** 2 > 169), free = (x, z) => apart(x, z) && !postRoom(ctx, x, z), SHIFT = [0, 3, -3, 6, -6, 9, -9];
   // Each place is tried on its own side first, then a few metres along, then on the other side.
   const along = (pts, half, step) => { let sum = 0, side = 1; const cum = pts.map((p, i) => i ? sum += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), at = d => { let i = 1; while (i < pts.length - 1 && cum[i] < d) i++; const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = cum[i] - cum[i - 1] || 1, k = (d - cum[i - 1]) / l; return [ax + (bx - ax) * k, az + (bz - az) * k, (bx - ax) / l, (bz - az) / l]; };
@@ -66,7 +68,7 @@ export function buildLight(ctx, api) {
   return () => {
     const night = FX.uNight.value; still.visible = night > .01 && heads.length > 0; moving.visible = night > .01; if (night <= .01) return;
     still.material.uniforms.tall.value = moving.material.uniforms.tall.value = renderer.domElement.height / 2;
-    const near = (ctx.traffic || []).filter(c => !c.parked && !c.taken && (c.x - camera.position.x) ** 2 + (c.z - camera.position.z) ** 2 < 170 * 170).sort((a, b) => (a.x - camera.position.x) ** 2 + (a.z - camera.position.z) ** 2 - (b.x - camera.position.x) ** 2 - (b.z - camera.position.z) ** 2).slice(0, CARS - 1), me = ctx.player; if (me?.inCar) near.unshift({ x: me.x, z: me.z, yaw: me.yaw, length: me.length, width: me.width, y: floorAt(ctx, me.x, me.z), own: true });
+    const near = (ctx.trafficNear?.(camera.position.x, camera.position.z, 170) || ctx.traffic || []).filter(c => !c.parked && !c.taken && (c.x - camera.position.x) ** 2 + (c.z - camera.position.z) ** 2 < 170 * 170).sort((a, b) => (a.x - camera.position.x) ** 2 + (a.z - camera.position.z) ** 2 - (b.x - camera.position.x) ** 2 - (b.z - camera.position.z) ** 2).slice(0, CARS - 1), me = ctx.player; if (me?.inCar) near.unshift({ x: me.x, z: me.z, yaw: me.yaw, length: me.length, width: me.width, y: floorAt(ctx, me.x, me.z), own: true });
     let n = 0, k = 0; for (const c of near) {
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), half = (c.length || 4) / 2, w = (c.width || 1.7) / 2 - .24, y = (c.y ?? floorAt(ctx, c.x, c.z)) + (c.length > 6.5 ? .95 : .72), reach = c.own ? 19 : 12, mid = half + reach + .1, dx = camera.position.x - c.x, dz = camera.position.z - c.z, face = (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1), lamp = .12 + .95 * Math.max(0, face) ** 3, tail = (.25 + .75 * Math.max(0, -face)) * (c.brake ? 2.2 : 1);
       dummy.position.set(c.x + fx * mid, w < .3 ? 0 : w, c.z + fz * mid); dummy.rotation.set(0, c.yaw, 0); dummy.scale.set(reach * .54, c.own ? 2.1 : .75, reach); dummy.updateMatrix(); cones.setMatrixAt(n++, dummy.matrix);

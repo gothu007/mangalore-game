@@ -4,6 +4,7 @@
 //   blow -> slide -> shaken -> back -> pullOver -> drive                                 light damage: stops, returns to the lane, rests at the left edge
 //   blow -> slide -> wrecked | flipped -> aside -> towed                                 heavy damage: lies there with blinking lamps, is taken away when nobody looks
 //   parked -> slide -> parked                                                            stays where it ends, only its place changes
+import { eye, seenFrom } from './krr.mjs';
 import { specOf, collide, outcome, slideFree, startTip, stepTip } from './physics.mjs';
 
 const RANK = { none: 0, bump: 1, spin: 2, wreck: 3, flip: 4 }, clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -26,7 +27,9 @@ export function touch(a, b) {
 // tow(t) takes it off the road, hidden(x, z) is true when the player cannot see that place, drivers() lists all moving vehicles, moved(t) redraws a parked one.
 export function createNpc(ctx, lanes) {
   const list = [], strewn = [], recent = [], blocks = [], random = Math.random;
-  const forward = t => t.npc ? null : t.speed || 0, near = (x, z, r, self) => { const out = []; for (const t of ctx.traffic) if (t !== self && !t.taken && Math.abs(t.x - x) < r && Math.abs(t.z - z) < r) out.push(t); return out; };
+  // One on a flyover, the other below it.
+  const storeys = (a, b) => !!b && a.y !== undefined && b.y !== undefined && Math.abs(a.y - b.y) > 2.6 && !!ctx.land?.layered?.(a.x, a.z);
+  const forward = t => t.npc ? null : t.speed || 0, near = (x, z, r, self) => { const out = []; for (const t of lanes.near(x, z, r * 1.5)) if (Math.abs(t.x - x) < r && Math.abs(t.z - z) < r && t !== self && !t.taken && !storeys(t, self)) out.push(t); return out; };
   const left = (t, x, z) => x * Math.cos(t.yaw) - z * Math.sin(t.yaw);
 
   function body(t) {
@@ -71,7 +74,8 @@ export function createNpc(ctx, lanes) {
 
   // ---- the body off its lane
   function sync(t) { const n = t.npc; t.x = n.x; t.z = n.z; t.yaw = n.yaw; t.vx = n.vx; t.vz = n.vz; t.v = Math.max(0, n.vx * Math.sin(n.yaw) + n.vz * Math.cos(n.yaw)); t.speed = n.vx * Math.sin(n.yaw) + n.vz * Math.cos(n.yaw); }
-  function walls(n, hit) {
+  const walls = (n, hit) => seenFrom(n.y ?? eye.y, () => wallsNow(n, hit));
+  function wallsNow(n, hit) {
     const w = ctx.drive?.world, r = Math.min(n.width, n.length) / 2, span = Math.max(n.width, n.length) / 2 - r, wide = n.width > n.length, k = span < .15 ? 1 : Math.ceil(span * 2 / (r * 1.2)) + 1, fx = wide ? Math.cos(n.yaw) : Math.sin(n.yaw), fz = wide ? -Math.sin(n.yaw) : Math.cos(n.yaw);
     for (let i = 0; i < k; i++) { const o = k === 1 ? 0 : -span + 2 * span * i / (k - 1), one = (nx, nz, depth) => hit(nx, nz, depth, n.x + fx * o - nx * r, n.z + fz * o - nz * r), x = n.x + fx * o, z = n.z + fz * o; if (w) { w.statics(x, z, r, one); w.medianHit(x, z, r, ctx.spine.locate(x, z), one); } else ctx.land?.solid(x, z, r, one); }
   }
@@ -94,7 +98,7 @@ export function createNpc(ctx, lanes) {
   // A vehicle that drives or slides into the player. player.mjs works out the blow and changes the body.
   const me = {}; function playerBox() { const p = ctx.player; if (!p || !Number.isFinite(p.x)) return null; return Object.assign(me, { x: p.x, z: p.z, yaw: p.yaw || 0, length: p.length || .5, width: p.width || .5 }); }
   function meetPlayer(t) {
-    const p = playerBox(); if (!p || Math.abs(t.x - p.x) > NEAR || Math.abs(t.z - p.z) > NEAR) return false; const at = touch(t.npc || t, p); if (!at) return false;
+    const q = ctx.player; if (!q || Math.abs(t.x - q.x) > NEAR || Math.abs(t.z - q.z) > NEAR || storeys(t, q)) return false; const p = playerBox(); if (!p) return false; const at = touch(t.npc || t, p); if (!at) return false;
     const b = body(t), { nx, nz, px, pz, depth } = at, into = -(b.vx * nx + b.vz * nz); if (into < .4) return false; // the player came to it: player.mjs has that blow
     const vx = b.vx, vz = b.vz, r = ctx.hitPlayer?.(b, { nx: -nx, nz: -nz, px, pz, t }); b.x += nx * depth; b.z += nz * depth;
     if (t.npc) { Object.assign(t.npc, { x: b.x, z: b.z }); if (r) { Object.assign(t.npc, { vx: b.vx, vz: b.vz, yawRate: b.yawRate, by: 'player' }); damage(t, r.dvb, left(t, b.vx - vx, b.vz - vz)); t.npc.by = null; } else if ((b.vx - (ctx.player.vx || 0)) * nx + (b.vz - (ctx.player.vz || 0)) * nz < 0) collide(t.npc, null, nx, nz, px, pz, { bounce: 0 }); sync(t); return true; }
@@ -151,7 +155,7 @@ export function createNpc(ctx, lanes) {
 
   // Puts the group of a loose vehicle where its body is. A vehicle on its side rests on the edge it rolled over.
   function pose(t, dt) {
-    const n = t.npc || t, a = t.tip?.angle || 0, s = Math.sin(a), c = Math.cos(a), w = t.w0, h = t.h0, up = ctx.groundAt || (() => t.y || 0), fx = Math.sin(n.yaw), fz = Math.cos(n.yaw), y = up(n.x, n.z), q = t.length * .3, slope = Math.atan2(up(n.x - fx * q, n.z - fz * q) - up(n.x + fx * q, n.z + fz * q), 2 * q);
+    const n = t.npc || t, a = t.tip?.angle || 0, s = Math.sin(a), c = Math.cos(a), w = t.w0, h = t.h0, up = (x, z) => ctx.groundAt ? seenFrom(t.y ?? eye.y, () => ctx.groundAt(x, z)) : t.y || 0, fx = Math.sin(n.yaw), fz = Math.cos(n.yaw), y = up(n.x, n.z), q = t.length * .3, slope = Math.atan2(up(n.x - fx * q, n.z - fz * q) - up(n.x + fx * q, n.z + fz * q), 2 * q);
     t.width = Math.abs(c) * w + Math.abs(s) * h; t.height = Math.abs(c) * h + Math.abs(s) * w; if (t.npc) t.npc.width = t.width; t.fallen = Math.abs(a) > .3;
     const lift = Math.max(0, -Math.min(-w / 2 * s, w / 2 * s, -w / 2 * s + h * c, w / 2 * s + h * c)), shift = h / 2 * s, k = dt ? Math.min(1, dt * 12) : 1; t.y = (t.y ?? y) + (y - (t.y ?? y)) * k; t.tilt = (t.tilt || 0) + (slope - (t.tilt || 0)) * k;
     t.group.position.set(n.x + fz * shift, t.y + lift, n.z - fx * shift); t.group.rotation.set(t.tilt, n.yaw, a);
@@ -161,12 +165,12 @@ export function createNpc(ctx, lanes) {
   function update(dt, time) {
     now = time;
     for (const t of [...list]) {
-      const n = t.npc; if (!n || t.taken || !t.parked && !t.active) { const i = list.indexOf(t); if (i >= 0) list.splice(i, 1); if (n) restore(t); continue; } n.age += dt;
+      const n = t.npc; if (!n || t.taken || !t.parked && !t.active) { const i = list.indexOf(t); if (i >= 0) list.splice(i, 1); if (n) restore(t); continue; } n.age += dt; n.y = t.y;
       const rest = !n.awake; if (rest) lie(t, dt); else if (n.st === 'slide') slide(t, dt); else back(t, dt);
       if (!rest || n.awake || n.moved) { n.moved = false; pose(t, dt); if (t.parked) lanes.moved(t); }
       if (!t.parked && t.npc) { t.hazard = !specOf(t.kind).fall && (t.wrecked || t.state === 'shaken'); lanes.lamps(t, t.hazard ? now % .8 < .4 : n.v < .3); }
     }
-    for (const t of lanes.drivers()) if (t.active && !t.npc && t.v > .4) meetPlayer(t);
+    for (const t of lanes.movers()) if (t.active && !t.npc && t.v > .4) meetPlayer(t);
     // Strewn parked vehicles: those that block a lane go home when nobody looks.
     for (let i = strewn.length - 1; i >= 0; i--) { const t = strewn[i]; if (t.taken) { strewn.splice(i, 1); continue; } if (now - t.since > 45 && lanes.hidden(t.x, t.z) && lanes.hidden(t.home.x, t.home.z)) { strewn.splice(i, 1); restore(t); Object.assign(t, t.home); t.group.position.set(t.x, t.y, t.z); t.group.rotation.set(0, t.yaw, 0); lanes.moved(t); } }
     blocks.length = 0; for (const t of list) blocks.push(t); for (const t of strewn) blocks.push(t);
