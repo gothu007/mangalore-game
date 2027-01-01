@@ -4,6 +4,7 @@ import { surfaceAt } from './road.mjs';
 import { groundBefore } from './ksr.mjs';
 import { FX } from './fx.mjs';
 import { dummy, shader, floorAt, within, nearLine } from './fxkit.mjs';
+import { MAST, MAST_TOP } from './kalasha-site.mjs';
 
 /* ---------- lamp posts for the roads that had none ---------- */
 
@@ -38,7 +39,7 @@ export function buildPosts(ctx) {
   for (const g of [post, foot, new THREE.TubeGeometry(arm, 10, .035, 6), head]) parts.push(g.toNonIndexed());
   const metal = new THREE.MeshStandardMaterial({ color: '#8a9092', roughness: .48, metalness: .55 }), group = new THREE.Group(), by = new Map(); for (const s of spots) { const k = Math.floor(s.x / 240) + ',' + Math.floor(s.z / 240); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
   for (const list of by.values()) for (const g of parts) { const m = new THREE.InstancedMesh(g, metal, list.length); list.forEach((s, i) => { dummy.position.set(s.x, s.y, s.z); dummy.rotation.set(0, s.yaw, 0); dummy.scale.setScalar(1); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); }); m.castShadow = true; m.computeBoundingSphere(); group.add(m); }
-  ctx.scene.add(group); for (const s of spots) { ctx.colliders.push({ x: s.x, z: s.z, r: .14 }); const f = [Math.sin(s.yaw), Math.cos(s.yaw)]; ctx.lamps.push({ x: s.x + f[0] * 2.15, z: s.z + f[1] * 2.15, y: s.y, heads: [[s.x + f[0] * 2.15, s.y + 8, s.z + f[1] * 2.15]], yaw: s.yaw, post: [s.x, s.z] }); }
+  group.name = 'lamp posts'; ctx.scene.add(group); for (const s of spots) { ctx.colliders.push({ x: s.x, z: s.z, r: .14 }); const f = [Math.sin(s.yaw), Math.cos(s.yaw)]; ctx.lamps.push({ x: s.x + f[0] * 2.15, z: s.z + f[1] * 2.15, y: s.y, heads: [[s.x + f[0] * 2.15, s.y + 8, s.z + f[1] * 2.15]], yaw: s.yaw, post: [s.x, s.z] }); }
   return null;
 }
 
@@ -47,15 +48,17 @@ export function buildPosts(ctx) {
 export function buildLight(ctx, api) {
   const { renderer, scene, camera } = ctx, BOX = 320, map = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, depthBuffer: false }), plan = new THREE.Scene(), eye = new THREE.OrthographicCamera(-BOX / 2, BOX / 2, BOX / 2, -BOX / 2, 0, 10), CARS = 64;
   FX.uLightMap.value = map.texture; FX.uLightBox.value.z = BOX;
+  // The mast of the old circle at Pumpwell burns only while that is shown, see ctx.lampMemory below.
+  const old = { x: MAST[0], z: MAST[1], y: 0, old: true, heads: Array.from({ length: 8 }, (_, i) => { const a = i / 8 * Math.PI * 2; return [MAST[0] + Math.sin(a) * 1.25, (ctx.land?.ground(...MAST) || 9) + .4 + MAST_TOP, MAST[1] + Math.cos(a) * 1.25]; }) }, memory = !!ctx.oss?.some(q => q.name === 'pumpwell'); if (memory) ctx.lamps.push(old);
   const disc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), pool = o => new THREE.ShaderMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, ...o });
   const place = 'varying vec2 q;void main(){q=position.xz;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}';
   // Each lamp has its own tone: long stretches of sodium or warm white, with odd ones between, a few dead and a few that flicker.
   const spin = 'uniform float uTime;float beat(float f){return f<.5?1.:step(.32,fract(sin(floor(uTime*13.+f*7.))*43758.5))*step(.2,fract(uTime*.13+f));}';
-  for (const [i, l] of ctx.lamps.entries()) { const mast = l.heads.length > 2, r = hash(i, 3), led = hash(Math.floor(l.x / 260) * 7 + Math.floor(l.z / 260) * 13, 5) < .42 !== hash(i, 4) < .1, k = .85 + .3 * hash(i, 6); l.flicker = !mast && r > .97 ? 1 + i % 9 : 0; l.tint = (led ? [1, .84, .62] : [1, .62, .28]).map(v => v * k); if (!mast && r < .03) { l.tint = [0, 0, 0]; l.heads = []; } }
-  const lampDisc = disc.clone(), tone = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, ctx.lamps.length) * 4), 4); lampDisc.setAttribute('tone', tone); ctx.lamps.forEach((l, i) => tone.setXYZW(i, ...l.tint, l.flicker));
+  for (const [i, l] of ctx.lamps.entries()) { const mast = l.heads.length > 2, r = hash(i, 3), led = hash(Math.floor(l.x / 260) * 7 + Math.floor(l.z / 260) * 13, 5) < .42 !== hash(i, 4) < .1, k = .85 + .3 * hash(i, 6); l.flicker = !mast && r > .97 ? 1 + i % 9 : 0; l.tint = (led ? [1, .84, .62] : [1, .62, .28]).map(v => v * k); if (!mast && r < .03) { l.tint = [0, 0, 0]; l.heads = []; } } if (memory) Object.assign(old, { tint: [.62, .58, .5], flicker: 0 });
+  const lampDisc = disc.clone(), tone = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, ctx.lamps.length) * 4), 4); lampDisc.setAttribute('tone', tone); ctx.lamps.forEach((l, i) => tone.setXYZW(i, ...(l.old ? [0, 0, 0] : l.tint), l.flicker));
   const lamps = new THREE.InstancedMesh(lampDisc, pool({ uniforms: { uTime: FX.uTime }, vertexShader: 'attribute vec4 tone;varying vec3 c;' + spin + place.replace('q=position.xz;', 'q=position.xz;c=tone.rgb*beat(tone.w);'), fragmentShader: 'varying vec2 q;varying vec3 c;void main(){float r=min(1.,dot(q,q));gl_FragColor=vec4(c*pow(1.-r,1.8)/(1.+2.4*r)*1.75,1.);}' }), Math.max(1, ctx.lamps.length));
   // The light of a street lamp reaches further along the road than across it.
-  ctx.lamps.forEach((l, i) => { const [a, b] = l.heads, mast = l.heads.length > 2; dummy.position.set(l.x, 0, l.z); dummy.rotation.set(0, l.yaw ?? (b ? Math.atan2(b[0] - a[0], b[2] - a[2]) : 0), 0); dummy.scale.set(mast ? 30 : 24, 1, mast ? 30 : b ? 17 : 15); dummy.updateMatrix(); lamps.setMatrixAt(i, dummy.matrix); }); lamps.count = ctx.lamps.length; lamps.frustumCulled = false; plan.add(lamps);
+  ctx.lamps.forEach((l, i) => { const [a, b] = l.heads, mast = l.heads.length > 2; dummy.position.set(l.x, 0, l.z); dummy.rotation.set(0, l.yaw ?? (b ? Math.atan2(b[0] - a[0], b[2] - a[2]) : 0), 0); dummy.scale.set(l.old ? 52 : mast ? 30 : 24, 1, l.old ? 52 : mast ? 30 : b ? 17 : 15); dummy.updateMatrix(); lamps.setMatrixAt(i, dummy.matrix); }); lamps.count = ctx.lamps.length; lamps.frustumCulled = false; plan.add(lamps);
   // Dipped headlights: two beams from the bumper, tilted a little to the left as in India, and a faint spill. The matrix also carries the power (scale y) and half the distance between the lamps (height).
   const cones = new THREE.InstancedMesh(disc, pool({ vertexShader: 'varying vec3 m;varying vec2 p;void main(){float R=length(instanceMatrix[2].xyz)*2.;m=vec3(position.x*length(instanceMatrix[0].xyz),(position.z+1.)*.5*R,R);p=vec2(instanceMatrix[1].y,instanceMatrix[3].y);gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}',
     fragmentShader: 'varying vec3 m;varying vec2 p;float beam(float x){float a=x/(.4+m.y*.17);return exp(-a*a);}void main(){float D=m.y,x=m.x-D*.045,w=x/(1.3+D*.38),far=1.-smoothstep(.4,1.,D/m.z),k=(beam(x-p.y)+beam(x+p.y))*.5*smoothstep(.4,5.,D)*far/(1.+D*D/260.)+exp(-w*w)*.16*smoothstep(0.,2.2,D)*far*far;k*=1.-smoothstep(.8,1.,abs(m.x)/(m.z*.27));gl_FragColor=vec4(vec3(1.,.94,.83)*k*p.x,1.);}' }), CARS); cones.frustumCulled = false; plan.add(cones);
@@ -63,7 +66,9 @@ export function buildLight(ctx, api) {
   const points = (n, size) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('tint', new THREE.BufferAttribute(new Float32Array(n * 4), 4)); const m = new THREE.Points(g, shader({ blending: THREE.AdditiveBlending, fog: false,
     vertexShader: `attribute vec4 tint;${spin}varying vec3 c;varying float far;uniform float uNight,tall;void main(){vec4 v=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*v;far=-v.z;c=tint.rgb*beat(tint.w)*uNight;gl_PointSize=clamp(${size.toFixed(2)}*tall*projectionMatrix[1][1]/far,2.,90.);gl_Position.z-=.0006*gl_Position.w;}`,
     fragmentShader: 'varying vec3 c;varying float far;void main(){vec2 p=gl_PointCoord-.5;float r=length(p)*2.,k=exp(-r*r*14.)*3.4+pow(max(0.,1.-r),3.)*.28;gl_FragColor=vec4(c*k*(1.-smoothstep(260.,480.,far)),1.);}' }, { uNight: FX.uNight, uTime: FX.uTime, tall: { value: 720 } })); m.frustumCulled = false; m.renderOrder = 5; scene.add(m); return m; };
-  const heads = ctx.lamps.flatMap(l => l.heads.map(h => [...h, l])), still = points(Math.max(1, heads.length), .75); heads.forEach(([x, y, z, l], i) => { still.geometry.attributes.position.setXYZ(i, x, y - .1, z); still.geometry.attributes.tint.setXYZW(i, ...l.tint.map((v, k) => v * [3, 2.9, 3][k]), l.flicker); }); if (!heads.length) still.visible = false;
+  const heads = ctx.lamps.flatMap(l => l.heads.map(h => [...h, l])), still = points(Math.max(1, heads.length), .75); heads.forEach(([x, y, z, l], i) => { still.geometry.attributes.position.setXYZ(i, x, y - .1, z); still.geometry.attributes.tint.setXYZW(i, ...l.tint.map((v, k) => l.old ? 0 : v * [3, 2.9, 3][k]), l.flicker); });
+  // on: the mast burns and the lamps of today(x, z) do not.
+  ctx.lampMemory = (on, today) => { const lit = l => l.old ? on : !(on && today(l.x, l.z)); ctx.lamps.forEach((l, i) => tone.setXYZW(i, ...(lit(l) ? l.tint : [0, 0, 0]), l.flicker)); tone.needsUpdate = true; const t = still.geometry.attributes.tint; heads.forEach(([, , , l], i) => t.setXYZW(i, ...l.tint.map((v, k) => lit(l) ? v * [3, 2.9, 3][k] : 0), l.flicker)); t.needsUpdate = true; }; if (!heads.length) still.visible = false;
   const moving = points(CARS * 4, .42), black = new THREE.Color(0), ahead = new THREE.Vector3(), P = moving.geometry.attributes.position, T = moving.geometry.attributes.tint;
   return () => {
     const night = FX.uNight.value; still.visible = night > .01 && heads.length > 0; moving.visible = night > .01; if (night <= .01) return;

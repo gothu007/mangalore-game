@@ -18,7 +18,7 @@ export function wetLights(ctx) {
   }, idle = c => c.parked || c.taken;
   return () => {
     if (FX.uWet.value < .01 || FX.uNight.value < .01) { FX.uLampN.value = 0; return; }
-    if (known !== (ctx.lamps?.length || 0)) { known = ctx.lamps?.length || 0; heads = (ctx.lamps || []).flatMap(l => l.heads); }
+    if (known !== (ctx.lamps?.length || 0)) { known = ctx.lamps?.length || 0; heads = (ctx.lamps || []).flatMap(l => l.old ? [] : l.heads); }
     const e = ctx.camera.matrixWorld.elements, p = ctx.camera.position, x = p.x - e[8] * 25, z = p.z - e[10] * 25; let n = 0;
     const a = nearest(heads, 0, 12, x, z, 110), edge = a === 12 ? Math.sqrt(best[11].d) : 110;
     for (let i = 0; i < a; i++) { const h = best[i].o, fade = Math.min(1, (edge - Math.sqrt(best[i].d)) / (edge * .25)); at[n].set(h[0], h[1], h[2], 150 * fade); tint[n++].set(1, .68, .36); }

@@ -52,6 +52,14 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;touch-ac
 .mg-notice{position:absolute;left:50%;top:var(--et);transform:translateX(-50%);display:flex;gap:8px;box-sizing:border-box;width:max-content;max-width:min(480px,calc(100vw - 48px));padding:12px 16px;border-radius:12px;background:var(--panel);text-align:center;opacity:0;visibility:hidden;transition:opacity 200ms var(--ease),visibility 200ms}
 #hud:not(.paneled) .mg-notice.on{opacity:1;visibility:visible}
 .mg-notice [lang=kn]{color:var(--second)}
+.mg-memory{position:absolute;right:var(--er);top:calc(var(--et) + 48px);height:40px;padding:0 12px;border-radius:10px;background:var(--panel);color:var(--text);white-space:nowrap;transition:background-color 120ms var(--ease)}
+.mg-memory:hover{background:var(--step)}
+.mg-memory:disabled{color:var(--second)}
+#hud:is(.paneled,.mapped) .mg-memory,#hud.touch .mg-memory kbd{display:none}
+/* The light that swells while the old circle at Pumpwell comes and goes. It lies under the HUD. */
+.mg-veil{position:fixed;inset:0;pointer-events:none;background:#f3ead2;opacity:0;transition:opacity 900ms ease-out}
+.mg-veil.on{opacity:1;transition:opacity 380ms ease-in}
+@media (prefers-reduced-motion:reduce){.mg-veil,.mg-veil.on{transition:none;background:#232524}}
 .mg-prompt{position:absolute;left:50%;bottom:136px;transform:translateX(-50%);padding:8px 12px;border-radius:10px;background:var(--panel);white-space:nowrap}
 
 /* Start and pause share one panel. */
@@ -146,6 +154,8 @@ html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;touch-ac
 #hud.touch .mg-speed b{font-size:24px;line-height:28px}
 #hud.touch .mg-prompt{bottom:calc(var(--eb) + 168px)}
 #hud.touch .mg-notice{top:calc(var(--et) + 64px)}
+#hud.touch .mg-memory{top:auto;right:auto;left:50%;transform:translateX(-50%);bottom:calc(var(--eb) + 224px);height:44px}
+@media (orientation:landscape){#hud.touch .mg-memory{bottom:var(--eb)}}
 @media (orientation:landscape){#hud.touch .mg-speed{top:var(--et);right:calc(var(--er) + 156px)}}
 @media (orientation:landscape) and (max-height:480px){#hud.touch .mg-notice{max-width:calc(100vw - 464px)}}
 

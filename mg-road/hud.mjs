@@ -51,11 +51,11 @@ const keys = list => list.map(([k, label]) => `<span>${k.split(' ').map(x => `<k
 // The first ones, shown before the drive and for some seconds after its start. The pause panel lists them all.
 const DRIVE_KEYS = [['W A S D', 'Drive'], ['Space', 'Handbrake'], ['E', 'Walk'], ['C', 'Camera'], ['R', 'Back to lane'], ['M', 'Map'], ['Esc', 'Controls']];
 const WALK_KEYS = [['W A S D', 'Walk'], ['Shift', 'Run'], ['E', 'Get in'], ['R', 'Back to the car'], ['M', 'Map'], ['Esc', 'Controls']];
-const ALL_KEYS = [['W A S D', 'Drive or walk'], ['Space', 'Handbrake'], ['E', 'Get in or out'], ['Shift', 'Run on foot'], ['C', 'Camera'], ['Drag', 'Look around'], ['R', 'Back to lane'], ['H', 'Horn'], ['F', 'Auto fare'], ['X', 'Cancel fare'], ['M', 'Map'], ['T', 'Time of day'], ['V', 'Rain'], ['N', 'Navaratri lights'], ['Esc', 'Pause']];
+const ALL_KEYS = [['W A S D', 'Drive or walk'], ['Space', 'Handbrake'], ['E', 'Get in or out'], ['Shift', 'Run on foot'], ['C', 'Camera'], ['Drag', 'Look around'], ['R', 'Back to lane'], ['H', 'Horn'], ['F', 'Auto fare'], ['X', 'Cancel fare'], ['M', 'Map'], ['T', 'Time of day'], ['V', 'Rain'], ['N', 'Navaratri lights'], ['K', 'Old circle at Pumpwell'], ['Esc', 'Pause']];
 
 async function creditsLine() {
   const osm = 'Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
-  const crash = `<a href="https://github.com/Mangalore-OSS/Mangalore-OSS.github.io" target="_blank" rel="noopener">Streets from Mangalore OSS</a> (KRR Road, K S Rao Road, Jyoti Circle, Balmatta Road, Light House Hill Road, L C Pai Road, Kodialguttu Road, Jail Road, Bejai Kavoor Road, Anegundi Road, NH 66 from Kuntikan to Honnakatte, Pumpwell flyover and the roads around it; also the crash effects), <a href="${new URL('../vendor/MANGALORE-OSS-LICENSE.txt', import.meta.url)}" target="_blank" rel="noopener">MIT licence</a>`;
+  const crash = `<a href="https://github.com/Mangalore-OSS/Mangalore-OSS.github.io" target="_blank" rel="noopener">Streets from Mangalore OSS</a> (KRR Road, K S Rao Road, Jyoti Circle, Balmatta Road, Light House Hill Road, L C Pai Road, Kodialguttu Road, Jail Road, Bejai Kavoor Road, Anegundi Road, NH 66 from Kuntikan to Honnakatte, Pumpwell flyover and the roads around it, the old Kalasha circle; also the crash effects), <a href="${new URL('../vendor/MANGALORE-OSS-LICENSE.txt', import.meta.url)}" target="_blank" rel="noopener">MIT licence</a>`;
   try {
     const list = await (await fetch(new URL('../textures/mg-road/credits.json', import.meta.url))).json(), groups = new Map();
     for (const c of list) { const k = c.author + '|' + c.license; if (!groups.has(k)) groups.set(k, { ...c, sources: new Set() }); groups.get(k).sources.add(c.source); }

@@ -1,6 +1,7 @@
 // Moving and parked vehicles for MG Road.
 // The simulation runs in road coordinates (s, u). All vehicles share BatchedMesh objects, one per material,
 // so 34 moving vehicles and some 300 parked ones cost a handful of draw calls.
+import { oldRoad } from './kalasha-site.mjs';
 import { THREE, rng } from './core.mjs';
 import { createVehicle, plateOf } from './vehicles.mjs';
 import { createNpc } from './npc.mjs';
@@ -253,8 +254,9 @@ export async function build(ctx) {
   }
   // K S Rao Road: two closed ways, kept clear of the stalls and posts beside the road. Speed falls where the way bends.
   const small = ['scooter', 'auto', 'motorbike', 'hatchback', 'auto', 'scooter', 'autoElectric', 'motorbike', 'auto', 'sedan'], large = ['bus', 'hatchback', 'suv', 'auto', 'hatchback', 'sedan', 'minitruck', 'scooter', 'suv', 'motorbike'];
+  const OLD = ['hatchback', 'bus', 'auto', 'sedan', 'minitruck', 'hatchback', 'auto', 'motorbike', 'bus', 'auto', 'hatchback', 'scooter', 'minitruck', 'sedan', 'auto', 'suv']; // on the old road at Pumpwell, see kalasha.mjs
   // The road to Yeyyadi goes the same way round, clear of the islands at Circuit House and KPT.
-  for (const [route, u, seed, d0, d1, sets = 4] of [ctx.ksr && [ctx.ksr, 2.15, 3511, 45, 22], ctx.ksr && [ctx.ksr, 5.35, 3517, 38, 14], ctx.yey && [ctx.yey, 2.15, 3607, 6, 18], ctx.yey && [ctx.yey, 5.35, 3613, 2, 14], ...ctx.more.flatMap((r, i) => [[r, 2.15, 3701 + i * 20, r.loops[0], r.loops[1], r.count], [r, 5.35, 3707 + i * 20, r.loops[0] - 4, r.loops[1] - 4, r.count]]), ...(ctx.oss || []).flatMap(q => q.roads.flatMap((r, i) => [[r, r.lane > 3 ? r.lane - .8 : r.lane > 2 ? 3 : 1.9, 3851 + i * 20, r.loops[0], r.loops[1], r.count], r.lane > 2 && [r, 6, 3857 + i * 20, r.loops[0] - 4, r.loops[1] - 4, r.count]])), ...ctx.town.map((r, i) => [r, Math.min(2.1, r.half(r.back) / 2 + .1), 3901 + i * 10, 14, 14, r.count])].filter(Boolean)) { const kinds = u < 4 ? small : large;
+  for (const [route, u, seed, d0, d1, sets = 4] of [ctx.ksr && [ctx.ksr, 2.15, 3511, 45, 22], ctx.ksr && [ctx.ksr, 5.35, 3517, 38, 14], ctx.yey && [ctx.yey, 2.15, 3607, 6, 18], ctx.yey && [ctx.yey, 5.35, 3613, 2, 14], ...ctx.more.flatMap((r, i) => [[r, 2.15, 3701 + i * 20, r.loops[0], r.loops[1], r.count], [r, 5.35, 3707 + i * 20, r.loops[0] - 4, r.loops[1] - 4, r.count]]), ...(ctx.oss || []).flatMap(q => q.roads.flatMap((r, i) => [[r, r.lane > 3 ? r.lane - .8 : r.lane > 2 ? 3 : 1.9, 3851 + i * 20, r.loops[0], r.loops[1], r.count], r.lane > 2 && [r, 6, 3857 + i * 20, r.loops[0] - 4, r.loops[1] - 4, r.count]])), ...ctx.town.map((r, i) => [r, Math.min(2.1, r.half(r.back) / 2 + .1), 3901 + i * 10, 14, 14, r.count]), ctx.oss?.some(q => q.name === 'pumpwell') && [oldRoad(ctx), 3.1, 3989, 0, 0, 1]].filter(Boolean)) { const kinds = route.memory ? OLD : u < 4 ? small : large;
     let pts = route.way(u, d0, (route.stop ? route.limit : route.turnAt ?? (route.onward ? route.length : route.limit)) - d1); const n = () => pts.length, even = () => { for (let k = 0; k < 6; k++) pts = pts.map((p, i) => { const a = pts[(i + n() - 1) % n()], b = pts[(i + 1) % n()]; return [(a[0] + p[0] * 2 + b[0]) / 4, (a[1] + p[1] * 2 + b[1]) / 4]; }); };
     for (let k = 0; k < 5; k++) { even(); if (k < 4) pts = pts.map(([x, z]) => { (route.solid || ctx.land?.solid)?.(x, z, u > 4 ? 1.2 : 1, (nx, nz, deep) => { x += nx * deep; z += nz * deep; }); return route.keepOff ? route.keepOff(x, z, u) : [x, z]; }); }
     const cum = [0]; for (let i = 1; i <= n(); i++) cum.push(cum[i - 1] + Math.hypot(pts[i % n()][0] - pts[i - 1][0], pts[i % n()][1] - pts[i - 1][1])); const ROUND = cum.at(-1), turn = i => { const a = pts[(i + n() - 3) % n()], p = pts[i], b = pts[(i + 3) % n()], h = Math.atan2(b[0] - p[0], b[1] - p[1]) - Math.atan2(p[0] - a[0], p[1] - a[1]); return Math.abs(Math.atan2(Math.sin(h), Math.cos(h))) / 3; };
@@ -288,7 +290,7 @@ export async function build(ctx) {
     const { route, SPAN, TURN, ROUND, slow, reach, limit, height, at: onLoop, cars: loop } = round;
     // A round that nobody can see stands still. Its vehicles are placed once, so that they are not all at one point.
     const cam = ctx.camera.position, first = !round.placed; if (first || Math.hypot(cam.x - round.lookX, cam.z - round.lookZ) > 10) { round.lookX = cam.x; round.lookZ = cam.z; round.far = farFrom(round, cam.x, cam.z); }
-    const asleep = round.far > SLEEP; if (asleep !== round.asleep) { round.asleep = asleep; changed = true; if (asleep) for (const c of loop) { c.mode = 'none'; moving.show(c.slotsDrawn, 'none'); if (c.bareSlots) moving.show(c.bareSlots, 'none'); } } if (asleep && !first) return; round.placed = true;
+    const asleep = !!round.off || round.far > SLEEP; if (asleep !== round.asleep) { round.asleep = asleep; changed = true; if (asleep) for (const c of loop) { c.mode = 'none'; moving.show(c.slotsDrawn, 'none'); if (c.bareSlots) moving.show(c.bareSlots, 'none'); } } if (asleep && !first) return; round.placed = true;
     const all = lanesOf.get(route), box = round.box, things = common.filter(b => b.x > box[0] - 40 && b.x < box[1] + 40 && b.z > box[2] - 40 && b.z < box[3] + 40 && (!route.near || route.near(b.x, b.z)) && route.locate(b.x, b.z).far < reach && !(route.own && ctx.land.layered(b.x, b.z) && Math.abs(route.ground(b.x, b.z) - (b.y ?? 0)) > 2.6)); // not what is on the other storey
     for (const o of all) if (o.active && !o.npc && (o.pull?.stopped || Math.abs(o.off) > .35)) things.push(thing(o, { own: o }));
     const hits = (b, x, z, w) => { const dx = x - b.x, dz = z - b.z, s = Math.sin(b.yaw), c = Math.cos(b.yaw); return Math.abs(dx * s + dz * c) < b.l / 2 + .4 && Math.abs(dx * c - dz * s) < b.r + w / 2 + .28; };
@@ -629,6 +631,13 @@ export async function build(ctx) {
       const q = spine.locate(t.npc.x, t.npc.z), f = spine.frame(q.s), sd = q.u < 0 ? -1 : 1, D = t.npc.yaw - f.yaw, ext = Math.abs(Math.sin(D)) * t.length / 2 + Math.abs(Math.cos(D)) * t.width / 2; return { x: f.nx * sd, z: f.nz * sd, far: kerbU(q.s, sd) - Math.abs(q.u) - ext };
     },
   });
+  // While the old circle at Pumpwell is shown (kalasha.mjs), its own vehicles drive there and those of today are gone. today(x, z): does a place belong to the flyover and its junction?
+  const old = rounds.find(r => r.route.memory), rest = (r, off) => { if (!r || !!r.off === off) return; r.off = off; changed = true; for (const c of r.cars) { if (c.npc) npc.restore(c); c.active = !off && Math.hypot(c.x - (ctx.player?.x ?? 1e6), c.z - (ctx.player?.z ?? 1e6)) > 12; c.retry = 0; } }; let hidden = [];
+  rest(old, true);
+  ctx.trafficMemory = (on, today) => {
+    for (const r of rounds) if (r !== old && on && !r.off && r.box[1] > 2500 && r.box[0] < 2800 && r.box[3] > 870 && r.box[2] < 1650) { for (let i = 0; i < r.marks.length; i += 2) if (today(r.marks[i], r.marks[i + 1])) { rest(r, true); break; } } else if (r !== old && !on) rest(r, false);
+    rest(old, !on); if (on) { hidden = parked.filter(p => !p.taken && today(p.x, p.z)); for (const p of hidden) p.taken = true; } else { for (const p of hidden) p.taken = false; hidden = []; }
+  };
   ctx.updaters.push(update);
   Object.assign(focus, { s: NaN }); publish();
   // Lets tests run the simulation faster than real time.
